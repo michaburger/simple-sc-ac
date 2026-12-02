@@ -105,6 +105,9 @@ payload as hex. `receptions` has one entry per base station that received it.
 | `GET /api/endpoints/{eui}` | One end-point |
 | `DELETE /api/endpoints/{eui}` | Deregister an end-point everywhere and remove it |
 | `GET /api/uplinks?ep={eui}&limit={n}` | The newest uplinks, default 50 |
+| `GET /api/manufacturers` | Keys and certificates that End-Point Passport signatures are checked against |
+| `POST /api/manufacturers` | Add one, see [manufacturer keys](#manufacturer-keys) |
+| `DELETE /api/manufacturers/{name}` | Remove one |
 
 The body of `POST /api/endpoints` has the same fields as on simple-sc, plus an optional
 `name`. An end-point shows where it is registered:
@@ -120,3 +123,21 @@ The body of `POST /api/endpoints` has the same fields as on simple-sc, plus an o
 
 `state` of a registration is `registered`, `pending` (the Service Center is not connected,
 it is registered after the next connect) or `failed` with an `error`.
+
+### Manufacturer keys
+
+Every end-point record of an End-Point Passport file is signed by its manufacturer.
+simple-ac accepts a record only if the signature matches a key you added here. Add either
+the manufacturer's verification key, a `PUBLIC KEY` (ECDSA P-256), or a certificate
+authority you agreed on with the manufacturer, a `CERTIFICATE`. With a certificate, the
+record has to carry the signing certificate in its `x5c` header, and that certificate
+has to chain up to yours. A certificate that only comes with the record is never trusted.
+
+```sh
+curl --data-binary @acme.pem "localhost:8108/api/manufacturers?name=acme"
+```
+
+The body can also be JSON, `{"name": "acme", "pem": "..."}`. Compare the `fingerprint`
+in the answer with the one the manufacturer gives you, it is the SHA-256 of the key or
+certificate. An entry is not replaced, remove it first.
+Passport import itself is not available yet.

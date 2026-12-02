@@ -48,6 +48,9 @@ func (a *API) Handler() http.Handler {
 	m.HandleFunc("GET /api/endpoints/{eui}", a.getEP)
 	m.HandleFunc("DELETE /api/endpoints/{eui}", a.deleteEP)
 	m.HandleFunc("GET /api/uplinks", a.uplinks)
+	m.HandleFunc("GET /api/manufacturers", a.listManufacturers)
+	m.HandleFunc("POST /api/manufacturers", a.addManufacturer)
+	m.HandleFunc("DELETE /api/manufacturers/{name}", a.deleteManufacturer)
 	return m
 }
 

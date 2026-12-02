@@ -20,6 +20,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/michaburger/simple-sc-ac/internal/common/jsonschema"
 )
@@ -47,8 +48,15 @@ func (f Finding) String() string {
 
 // Record is one end-point of a document.
 type Record struct {
-	Type, Index int    // position in the document: epTypes[Type].epInfo[Index]
+	// Passport is the position in the passports array of a delivered file, -1 for a
+	// cleartext document.
+	Passport    int
+	Type, Index int    // position in the (payload) document: epTypes[Type].epInfo[Index]
 	EpEUI       string // as written in the effective record, empty if missing
+	// Signer is the name of the trust entry that verified the signature, IAT the signing
+	// time from the protected header. Both are empty for a cleartext document.
+	Signer string
+	IAT    time.Time
 	// Fields is the effective record: the type's fields with the end-point's fields
 	// merged over them. Values are as returned by jsonschema.Decode.
 	Fields   map[string]any
@@ -90,6 +98,21 @@ type Options struct {
 	// AllowPlaintextKeys accepts key material carried as nwkKey and appKey. The
 	// specification limits this representation to test and development.
 	AllowPlaintextKeys bool
+	// AllowUnsigned lets ReadFile accept a cleartext document, whose records carry no
+	// signature. The specification requires every record to be signed.
+	AllowUnsigned bool
+	// LastIAT returns the iat of the record last accepted for an end-point, for the
+	// anti-rollback rule of clause 6. Nil: no end-point has been accepted before.
+	LastIAT func(epEui string) (time.Time, bool)
+	// Now is the current time, nil for time.Now. For tests.
+	Now func() time.Time
+}
+
+func (o Options) now() time.Time {
+	if o.Now != nil {
+		return o.Now()
+	}
+	return time.Now()
 }
 
 // Reader reads passport documents. It knows one JSON Schema per passport version.
@@ -192,7 +215,7 @@ func (r *Reader) Read(data []byte, opt Options) *Document {
 			if !ok {
 				continue
 			}
-			rec := &Record{Type: t, Index: i, Fields: merge(withoutEpInfo(entry), ep)}
+			rec := &Record{Passport: -1, Type: t, Index: i, Fields: merge(withoutEpInfo(entry), ep)}
 			rec.EpEUI, _ = rec.Fields["epEui"].(string)
 			doc.Records = append(doc.Records, rec)
 			byPos[[2]int{t, i}] = rec
@@ -242,9 +265,15 @@ func (r *Reader) Read(data []byte, opt Options) *Document {
 		rec.Findings = append(rec.Findings, checkRecord(rec.Fields, opt)...)
 	}
 
-	// One document describes each end-point once.
+	markDuplicates(doc.Records)
+	return doc
+}
+
+// markDuplicates rejects every record of an end-point that appears more than once: one
+// document or file describes each end-point once (D-44).
+func markDuplicates(records []*Record) {
 	seen := map[string][]*Record{}
-	for _, rec := range doc.Records {
+	for _, rec := range records {
 		if rec.EpEUI != "" {
 			seen[rec.EpEUI] = append(seen[rec.EpEUI], rec)
 		}
@@ -257,7 +286,6 @@ func (r *Reader) Read(data []byte, opt Options) *Document {
 			rec.Findings = append(rec.Findings, Finding{Where: "epEui", Problem: fmt.Sprintf("%s appears %d times in the document", eui, len(recs))})
 		}
 	}
-	return doc
 }
 
 // attach files a finding with the record its JSON Pointer points into. A finding inside
