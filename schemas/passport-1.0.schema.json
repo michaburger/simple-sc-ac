@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "mioty EP provisioning",
+  "$comment": "mioty End-Point Passport 1.0.0 DRAFT4, clause 9. Checks the cleartext document and the payload of one signed record, before the RFC 7396 merge.",
+  "type": "object",
+  "required": ["version", "epTypes"],
+  "properties": {
+    "version": { "type": "string" },
+    "epTypes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "allOf": [
+          { "$ref": "#/$defs/fields" },
+          { "required": ["epClass", "profile", "protocolDescriptor", "epInfo"] }
+        ],
+        "properties": {
+          "epInfo": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "allOf": [
+                { "$ref": "#/$defs/fields" },
+                { "not": { "required": ["epInfo"] } }
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "fields": {
+      "type": "object",
+      "properties": {
+        "epClass": { "type": "string", "enum": ["z", "a", "b", "c"] },
+        "profile": { "type": "string" },
+        "protocolDescriptor": { "$ref": "#/$defs/protocolDescriptor" },
+        "blueprint": { "type": "object" },
+        "crystalTol": { "type": "number" },
+        "dlBlkDist": { "type": "number" },
+        "hdrMode": { "type": "number", "enum": [2, 8] },
+        "syncUphold": { "type": "number" },
+        "startIdxC": { "type": "number" },
+        "densityC": { "type": "boolean" },
+        "lowLat": { "type": "boolean" },
+        "ulUlp": { "type": "boolean" },
+        "ulHdr": { "type": "boolean" },
+        "dlUlp": { "type": "boolean" },
+        "dlHdr": { "type": "boolean" },
+        "dlUlpB": { "type": "boolean" },
+        "dlUlpC": { "type": "boolean" },
+        "dlHdrC": { "type": "boolean" },
+        "epEui": { "$ref": "#/$defs/eui64" },
+        "shAddr": { "type": "string", "pattern": "^[0-9A-F]{4}$" },
+        "nwkKey": { "$ref": "#/$defs/aes128key" },
+        "appKey": { "$ref": "#/$defs/aes128key" },
+        "encKeys": { "$ref": "#/$defs/jwe" },
+        "keyId": { "type": "string" },
+        "keyGen": { "type": "string" },
+        "calib": { "type": "object" },
+        "attachCnt": { "type": "integer", "minimum": 0 },
+        "packetCnt": { "type": "integer", "minimum": 0 },
+        "ipSubnet": { "type": "string" },
+        "preAttach": { "type": "boolean" },
+        "epMeta": { "type": "object" }
+      }
+    },
+    "eui64": { "type": "string", "pattern": "^[0-9A-F]{2}(?:-[0-9A-F]{2}){7}$" },
+    "protocolDescriptor": { "type": "string", "maxLength": 64, "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?:\\.[a-z0-9]+(?:-[a-z0-9]+)*)+$" },
+    "aes128key": { "type": "string", "pattern": "^[0-9A-F]{32}$" },
+    "jwe": { "type": "string", "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]*\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$" }
+  }
+}

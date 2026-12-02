@@ -16,6 +16,7 @@ version, or adds a new version.
 | `bssci-1.1.yaml` | BSSCI | 1.1.0 rev2, draft |
 | `bssci-vm-1.1.yaml` | BSSCI attachment Variable MAC | 1.1.0, draft |
 | `scaci-1.1.yaml` | SCACI, Service Center to Application Center | 1.1.0, draft |
+| `passport-1.0.schema.json` | End-Point Passport, read by simple-ac | 1.0.0 DRAFT4 |
 
 The files are derived from the mioty specifications, which are published by the
 [mioty Alliance](https://mioty-alliance.com). The specifications are the reference: if a
@@ -83,3 +84,15 @@ The three messages of an operation are named after the command: `<cmd>`, `<cmd>R
 - Messages the programs send contain every required field and no field the file does not
   list.
 - EUIs and 64 bit integers stay exact, they are never converted to floating point.
+
+## End-Point Passport
+
+`passport-<version>.schema.json` is the JSON Schema of the End-Point Passport, as given
+in the specification. It is for the passport import of simple-ac, which is not available
+yet. The import checks a passport document against the file of the version the document
+names, then merges every end-point with the fields of its type and checks the merged
+record. A file in the schema folder will replace the built-in file of the same version,
+or add a new version.
+
+Only the JSON Schema keywords these files use are implemented, not the whole standard. A
+file with any other keyword is refused when it is loaded, with the keyword in the message.
