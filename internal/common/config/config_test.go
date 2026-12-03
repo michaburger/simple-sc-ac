@@ -15,17 +15,17 @@ func TestDefaultsFileEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := DefaultSC()
-	err := Load(&cfg, path, []string{"SSCAC_BSSCI_LISTEN=:2", "SSCAC_EUI=00-00-00-00-00-00-00-00", "SSCAC_SCACI_IDLE_PING=30s", "PATH=x"})
+	err := Load(&cfg, path, []string{"SSCAC_BSSCI_LISTEN=:2", "SSCAC_EUI=00-00-00-00-00-00-00-00", "SSCAC_SCACI_IDLE_PING=30s", "SSCAC_BSSCI_SESSION_RETENTION=-1s", "PATH=x"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if cfg.DataDir != "/tmp/x" || cfg.BSSCI.Mode != "strict" {
 		t.Fatalf("file not applied: %+v", cfg)
 	}
-	if cfg.BSSCI.Listen != ":2" || cfg.EUI != "00-00-00-00-00-00-00-00" || cfg.SCACI.IdlePing != 30*time.Second {
+	if cfg.BSSCI.Listen != ":2" || cfg.EUI != "00-00-00-00-00-00-00-00" || cfg.SCACI.IdlePing != 30*time.Second || cfg.BSSCI.SessionRetention != -time.Second {
 		t.Fatalf("environment not applied: %+v", cfg)
 	}
-	if cfg.SCACI.Listen != ":17107" || cfg.BSSCI.Policy != "follow" {
+	if cfg.SCACI.Listen != ":17107" || cfg.BSSCI.Policy != "follow" || cfg.SCACI.SessionRetention != 48*time.Hour {
 		t.Fatalf("defaults lost: %+v", cfg)
 	}
 }

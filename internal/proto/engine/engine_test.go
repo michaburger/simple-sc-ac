@@ -363,3 +363,31 @@ func TestCloseEndsCalls(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// Calls from several goroutines reach the peer with their operation IDs in order.
+func TestParallelCallsKeepIDOrder(t *testing.T) {
+	p := newPair(t, Config{}, Config{
+		Handler: func(_ context.Context, op *schema.Operation, msg map[string]any) (map[string]any, *OpError) {
+			return map[string]any{"accepted": true}, nil
+		},
+	})
+	if _, err := p.client.Call(context.Background(), "hello", hello()); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	errs := make(chan error, 200)
+	for i := 0; i < 200; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := p.client.Call(context.Background(), "hello", hello()); err != nil {
+				errs <- err
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+}

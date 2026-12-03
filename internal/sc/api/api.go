@@ -46,15 +46,19 @@ func (a *API) Handler() http.Handler {
 	m.HandleFunc("GET /api/basestations", a.listBS)
 	m.HandleFunc("POST /api/basestations/{eui}/accept", a.setBS("enabled"))
 	m.HandleFunc("POST /api/basestations/{eui}/disable", a.setBS("disabled"))
+	m.HandleFunc("DELETE /api/basestations/{eui}", a.deleteBS)
 	m.HandleFunc("GET /api/endpoints", a.listEP)
 	m.HandleFunc("POST /api/endpoints", a.putEP)
 	m.HandleFunc("GET /api/endpoints/{eui}", a.getEP)
 	m.HandleFunc("DELETE /api/endpoints/{eui}", a.deleteEP)
 	m.HandleFunc("GET /api/uplinks", a.uplinks)
+	m.HandleFunc("GET /api/downlinks", a.downlinks)
+	m.HandleFunc("POST /api/endpoints/{eui}/dlrxstatus", a.dlRxStatus)
 	m.HandleFunc("GET /api/applicationcenters", a.listAC)
 	m.HandleFunc("POST /api/applicationcenters", a.addAC)
 	m.HandleFunc("POST /api/applicationcenters/{eui}/enable", a.setAC("enabled"))
 	m.HandleFunc("POST /api/applicationcenters/{eui}/disable", a.setAC("disabled"))
+	m.HandleFunc("DELETE /api/applicationcenters/{eui}", a.deleteAC)
 	m.HandleFunc("GET /api/usage", a.usage)
 	return m
 }
@@ -205,6 +209,41 @@ func (a *API) uplinks(w http.ResponseWriter, r *http.Request) {
 	reply(w, 200, l)
 }
 
+func (a *API) downlinks(w http.ResponseWriter, r *http.Request) {
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if limit <= 0 || limit > 1000 {
+		limit = 50
+	}
+	l, err := a.Reg.Downlinks(r.URL.Query().Get("ep"), limit)
+	if err != nil {
+		fail(w, 500, err)
+		return
+	}
+	if l == nil {
+		l = []registry.Downlink{}
+	}
+	reply(w, 200, l)
+}
+
+// dlRxStatus asks a base station for the downlink reception status of an end-point. The
+// status comes later as dlRxStat and goes to the Application Center.
+func (a *API) dlRxStatus(w http.ResponseWriter, r *http.Request) {
+	eui := r.PathValue("eui")
+	if _, err := a.Reg.EndPoint(eui); err != nil {
+		fail(w, 404, err)
+		return
+	}
+	if a.BSSCI == nil {
+		fail(w, 409, errors.New("no BSSCI"))
+		return
+	}
+	if err := a.BSSCI.QueryDLRxStatus(r.Context(), eui, r.URL.Query().Get("bs")); err != nil {
+		fail(w, 409, err)
+		return
+	}
+	reply(w, 202, map[string]any{"queried": eui})
+}
+
 func (a *API) listAC(w http.ResponseWriter, _ *http.Request) {
 	l, err := a.Reg.ApplicationCenters()
 	if err != nil {
@@ -231,6 +270,43 @@ func (a *API) setAC(state string) http.HandlerFunc {
 		ac, _ := a.Reg.ApplicationCenter(eui)
 		reply(w, 200, ac)
 	}
+}
+
+// deleteBS removes a base station and closes its connection.
+func (a *API) deleteBS(w http.ResponseWriter, r *http.Request) {
+	eui := r.PathValue("eui")
+	if err := a.Reg.DeleteBaseStation(eui); err != nil {
+		code := 500
+		if errors.Is(err, registry.ErrNotFound) {
+			code = 404
+		}
+		fail(w, code, err)
+		return
+	}
+	if a.BSSCI != nil {
+		a.BSSCI.CloseSession(eui)
+	}
+	w.WriteHeader(204)
+}
+
+// deleteAC removes an Application Center that owns no end-points.
+func (a *API) deleteAC(w http.ResponseWriter, r *http.Request) {
+	eui := r.PathValue("eui")
+	if err := a.Reg.DeleteApplicationCenter(eui); err != nil {
+		code := 500
+		switch {
+		case errors.Is(err, registry.ErrNotFound):
+			code = 404
+		case errors.Is(err, registry.ErrInUse):
+			code = 409
+		}
+		fail(w, code, err)
+		return
+	}
+	if a.SCACI != nil {
+		a.SCACI.CloseSession(eui)
+	}
+	w.WriteHeader(204)
 }
 
 func (a *API) usage(w http.ResponseWriter, r *http.Request) {

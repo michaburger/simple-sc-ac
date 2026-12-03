@@ -385,3 +385,17 @@ func scanUplink(s scanner) (Uplink, error) {
 	u.DlOpen, u.ResponseExp, u.DlAck = m.DlOpen, m.ResponseExp, m.DlAck
 	return u, nil
 }
+
+// DeleteBaseStation removes a base station entry. A base station that connects again
+// counts as unknown.
+func (r *Registry) DeleteBaseStation(eui string) error {
+	res, err := r.db.Exec(`DELETE FROM base_station WHERE bs_eui = ?`, eui)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	_, _ = r.db.Exec(`DELETE FROM ep_reception WHERE bs_eui = ?`, eui)
+	return nil
+}

@@ -4,6 +4,7 @@
 package bs
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/tls"
@@ -17,6 +18,7 @@ import (
 	"github.com/michaburger/simple-sc-ac/internal/common/mcrypto"
 	"github.com/michaburger/simple-sc-ac/internal/proto/engine"
 	"github.com/michaburger/simple-sc-ac/internal/proto/schema"
+	"github.com/michaburger/simple-sc-ac/internal/proto/session"
 	"github.com/michaburger/simple-sc-ac/internal/proto/trace"
 	"github.com/michaburger/simple-sc-ac/internal/proto/version"
 )
@@ -31,6 +33,9 @@ type Config struct {
 	TLS     *tls.Config
 	Trace   trace.Sink
 	Timeout time.Duration
+	// DLExpiry is how long a queued downlink waits for a window before it expires,
+	// default 5 minutes.
+	DLExpiry time.Duration
 }
 
 // Propagated is what the SC told this base station about an end-point.
@@ -43,15 +48,21 @@ type Propagated struct {
 // BS is a connected simulated base station.
 type BS struct {
 	cfg     Config
+	addr    string
 	Session string // version of the session as answered by the SC
+	Resumed bool   // the last connect resumed the previous session
 	eng     *engine.Engine
 	conn    net.Conn
 	sch     *schema.Schema
+	req     version.Version
+	state   session.State // UUIDs of the session, for a resume
 
-	mu    sync.Mutex
-	known map[string]Propagated
-	polls int
-	done  chan error
+	mu      sync.Mutex
+	known   map[string]Propagated
+	polls   int
+	queue   map[string][]*Downlink // queued downlinks by end-point
+	sent    []Downlink
+	rxQuery map[string]bool // end-points with a pending dlRxStatQry
 }
 
 // Dial connects to the SC at addr and runs the connect operation.
@@ -61,6 +72,9 @@ func Dial(ctx context.Context, addr string, cfg Config) (*BS, error) {
 	}
 	if cfg.Class == "" {
 		cfg.Class = "a"
+	}
+	if cfg.DLExpiry == 0 {
+		cfg.DLExpiry = 5 * time.Minute
 	}
 	req, err := version.Parse(cfg.Version)
 	if err != nil {
@@ -81,45 +95,98 @@ func Dial(ctx context.Context, addr string, cfg Config) (*BS, error) {
 		}
 		sch, _ = cfg.Schemas.Get("bssci", vs[len(vs)-1])
 	}
-	d := &tls.Dialer{Config: cfg.TLS}
-	conn, err := d.DialContext(ctx, "tcp", addr)
-	if err != nil {
+	b := &BS{cfg: cfg, addr: addr, sch: sch, req: req, known: map[string]Propagated{},
+		queue: map[string][]*Downlink{}, rxQuery: map[string]bool{}}
+	if err := b.connect(ctx, nil); err != nil {
 		return nil, err
 	}
-	b := &BS{cfg: cfg, conn: conn, sch: sch, known: map[string]Propagated{}, done: make(chan error, 1)}
-	b.eng, err = engine.New(engine.Config{Schema: sch, Side: engine.Opener, Handler: b.handle, Trace: cfg.Trace,
-		ConnName: "sim-bs/" + cfg.EUI.String(), ResponseTimeout: cfg.Timeout, Mode: engine.Strict})
+	return b, nil
+}
+
+// connect opens the connection and runs the connect operation. With prev it asks to
+// resume that session.
+func (b *BS) connect(ctx context.Context, prev *session.State) error {
+	d := &tls.Dialer{Config: b.cfg.TLS}
+	conn, err := d.DialContext(ctx, "tcp", b.addr)
+	if err != nil {
+		return err
+	}
+	eng, err := engine.New(engine.Config{Schema: b.sch, Side: engine.Opener, Handler: b.handle, Trace: b.cfg.Trace,
+		ConnName: "sim-bs/" + b.cfg.EUI.String(), ResponseTimeout: b.cfg.Timeout, Mode: engine.Strict})
 	if err != nil {
 		conn.Close()
-		return nil, err
+		return err
 	}
-	go func() { b.done <- b.eng.Run(context.Background(), conn) }()
-	uuid := make([]byte, 16)
-	_, _ = rand.Read(uuid)
-	con := sch.Fit(sch.Operations["con"], schema.Init, map[string]any{
-		"version": cfg.Version, "bsEui": uint64(cfg.EUI), "bidi": cfg.Bidi, "bsClass": cfg.Class, "snBsUuid": uuid,
-		"vendor": "simple-sc-ac", "model": "sim-bs",
-	})
-	rsp, err := b.eng.CallCheck(ctx, "con", con, func(rsp map[string]any) *engine.OpError {
+	go func() { _ = eng.Run(context.Background(), conn) }()
+	fields, uuid := session.ConnectFields(prev, "snBsUuid", "snBsOpId", "snScOpId")
+	for k, v := range map[string]any{"version": b.cfg.Version, "bsEui": uint64(b.cfg.EUI), "bidi": b.cfg.Bidi, "bsClass": b.cfg.Class,
+		"vendor": "simple-sc-ac", "model": "sim-bs"} {
+		fields[k] = v
+	}
+	resumed := false
+	rsp, err := eng.CallCheck(ctx, "con", b.sch.Fit(b.sch.Operations["con"], schema.Init, fields), func(rsp map[string]any) *engine.OpError {
 		answered, _ := rsp["version"].(string)
 		if answered == "" {
-			answered = cfg.Version
+			answered = b.cfg.Version
 		}
 		av, err := version.Parse(answered)
-		if err != nil || !av.Compatible(req) {
-			return engine.Errorf(engine.EPROTONOSUPPORT, "sim-bs speaks %s only", cfg.Version)
+		if err != nil || !av.Compatible(b.req) {
+			return engine.Errorf(engine.EPROTONOSUPPORT, "sim-bs speaks %s only", b.cfg.Version)
+		}
+		if r, _ := rsp["snResume"].(bool); r {
+			sc, _ := schema.AsBytes(rsp["snScUuid"])
+			if prev == nil || !bytes.Equal(sc, prev.PeerUUID) {
+				return engine.Errorf(engine.EPERM, "Session resume attempt with mismatching session UUID")
+			}
+			resumed = true
 		}
 		return nil
 	})
 	if err != nil {
-		b.Close()
-		return nil, err
+		eng.Close()
+		conn.Close()
+		return err
 	}
+	if resumed {
+		if err := eng.ContinueIDs(prev.NextOwn); err != nil {
+			eng.Close()
+			conn.Close()
+			return err
+		}
+	} else { // a new session: the state of the previous one is gone
+		b.mu.Lock()
+		b.known, b.queue, b.rxQuery = map[string]Propagated{}, map[string][]*Downlink{}, map[string]bool{}
+		b.mu.Unlock()
+	}
+	sc, _ := schema.AsBytes(rsp["snScUuid"])
+	b.mu.Lock()
+	b.eng, b.conn, b.Resumed = eng, conn, resumed
+	b.state = session.State{OwnUUID: uuid, PeerUUID: sc}
 	b.Session, _ = rsp["version"].(string)
 	if b.Session == "" {
-		b.Session = cfg.Version
+		b.Session = b.cfg.Version
 	}
-	return b, nil
+	b.mu.Unlock()
+	go b.expire(eng)
+	return nil
+}
+
+// Drop cuts the connection without a disconnect, as a network failure would.
+func (b *BS) Drop() {
+	b.conn.Close()
+	<-b.eng.Done()
+}
+
+// Reconnect connects again after a Drop. With resume it asks to resume the previous
+// session, Resumed tells whether the SC agreed.
+func (b *BS) Reconnect(ctx context.Context, resume bool) error {
+	var prev *session.State
+	if resume {
+		st := b.state
+		st.NextOwn, st.LastPeer, st.PeerSeen = b.eng.IDs()
+		prev = &st
+	}
+	return b.connect(ctx, prev)
 }
 
 // Close ends the connection.
@@ -141,6 +208,15 @@ func (b *BS) handle(_ context.Context, op *schema.Operation, msg map[string]any)
 	case "detPrp":
 		b.mu.Lock()
 		b.known[eui()] = Propagated{Detached: true}
+		b.mu.Unlock()
+		return map[string]any{}, nil
+	case "dlDataQue":
+		return b.onQueue(msg)
+	case "dlDataRev":
+		return b.onRevoke(msg)
+	case "dlRxStatQry":
+		b.mu.Lock()
+		b.rxQuery[eui()] = true
 		b.mu.Unlock()
 		return map[string]any{}, nil
 	case "status":
@@ -175,6 +251,8 @@ type EndPoint struct {
 	NwkKey    []byte // pre-shared network key, generated for tests
 	AttachCnt uint32
 	PacketCnt uint32
+	DlOpen    bool // uplinks open a downlink window
+	ackNext   bool // the next uplink acknowledges the downlink of the last window
 }
 
 // AttachResult is what the SC answered.
@@ -210,15 +288,36 @@ func (b *BS) Attach(ctx context.Context, ep *EndPoint, snr, rssi float64) (Attac
 	return AttachResult{ShAddr: sh, NwkSnKey: key, Expected: exp[:]}, nil
 }
 
-// Uplink sends one uplink of ep with the given packet counter.
+// Uplink sends one uplink of ep with the given packet counter. With ep.DlOpen the
+// downlink window that follows sends the first queued downlink of ep.
 func (b *BS) Uplink(ctx context.Context, ep *EndPoint, packetCnt uint32, data []byte, snr, rssi float64) error {
 	op := b.sch.Operations["ulData"]
+	ack := ep.ackNext
+	ep.ackNext = false
 	_, err := b.eng.Call(ctx, "ulData", b.sch.Fit(op, schema.Init, map[string]any{
 		"epEui": uint64(ep.EUI), "rxTime": uint64(time.Now().UnixNano()), "packetCnt": uint64(packetCnt),
-		"snr": snr, "rssi": rssi, "userData": data, "dlOpen": false, "responseExp": false, "dlAck": false,
+		"snr": snr, "rssi": rssi, "userData": data, "dlOpen": ep.DlOpen, "responseExp": false, "dlAck": ack,
 		"profile": "eu1", "mode": "ulp",
 	}))
-	return err
+	if err != nil {
+		return err
+	}
+	if ack {
+		b.report(ctx, "dlRxAck", map[string]any{"epEui": uint64(ep.EUI), "rxTime": uint64(time.Now().UnixNano()),
+			"packetCnt": uint64(packetCnt), "dlClass": "a"})
+	}
+	b.mu.Lock()
+	query := b.rxQuery[ep.EUI.String()]
+	delete(b.rxQuery, ep.EUI.String())
+	b.mu.Unlock()
+	if query {
+		b.report(ctx, "dlRxStat", map[string]any{"epEui": uint64(ep.EUI), "rxTime": uint64(time.Now().UnixNano()),
+			"packetCnt": uint64(packetCnt), "dlRxSnr": snr - 2, "dlRxRssi": rssi - 3})
+	}
+	if ep.DlOpen {
+		return b.window(ctx, ep, packetCnt)
+	}
+	return nil
 }
 
 // Detach sends a detach request of ep. The end-point signature is not defined in the

@@ -5,9 +5,11 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/michaburger/simple-sc-ac/internal/ac/node"
 	"github.com/michaburger/simple-sc-ac/internal/ac/scclient"
@@ -33,6 +35,8 @@ type EndPointRequest struct {
 	PreAttach bool   `json:"preAttach,omitempty"`
 	AttachCnt int64  `json:"attachCnt,omitempty"`
 	PacketCnt int64  `json:"packetCnt,omitempty"`
+	// Blueprint is the typeEui of a stored blueprint for the payloads.
+	Blueprint string `json:"blueprint,omitempty"`
 }
 
 // Handler returns the HTTP handler.
@@ -43,14 +47,33 @@ func (a *API) Handler() http.Handler {
 	m.HandleFunc("POST /api/servicecenters", a.addSC)
 	m.HandleFunc("POST /api/servicecenters/{name}/request", a.requestSC)
 	m.HandleFunc("GET /api/servicecenters/{name}/status", a.scStatus)
+	m.HandleFunc("DELETE /api/servicecenters/{name}", a.removeSC)
 	m.HandleFunc("GET /api/endpoints", a.listEP)
 	m.HandleFunc("POST /api/endpoints", a.putEP)
 	m.HandleFunc("GET /api/endpoints/{eui}", a.getEP)
 	m.HandleFunc("DELETE /api/endpoints/{eui}", a.deleteEP)
 	m.HandleFunc("GET /api/uplinks", a.uplinks)
+	m.HandleFunc("GET /api/downlinks", a.listDownlinks)
+	m.HandleFunc("GET /api/endpoints/{eui}/downlinks", a.listDownlinks)
+	m.HandleFunc("POST /api/endpoints/{eui}/downlinks", a.queueDownlink)
+	m.HandleFunc("DELETE /api/endpoints/{eui}/downlinks/{id}", a.revokeDownlink)
+	m.HandleFunc("GET /api/endpoints/{eui}/dlreports", a.dlReports)
 	m.HandleFunc("GET /api/manufacturers", a.listManufacturers)
 	m.HandleFunc("POST /api/manufacturers", a.addManufacturer)
 	m.HandleFunc("DELETE /api/manufacturers/{name}", a.deleteManufacturer)
+	m.HandleFunc("POST /api/passports", a.importPassport)
+	m.HandleFunc("GET /api/passports", a.listImports)
+	m.HandleFunc("GET /api/passports/{id}", a.getImport)
+	m.HandleFunc("GET /api/passportkeys", a.listPassportKeys)
+	m.HandleFunc("POST /api/passportkeys", a.addPassportKey)
+	m.HandleFunc("GET /api/passportkeys/{kid}/public", a.publicPassportKey)
+	m.HandleFunc("DELETE /api/passportkeys/{kid}", a.deletePassportKey)
+	m.HandleFunc("GET /api/blueprints", a.listBlueprints)
+	m.HandleFunc("POST /api/blueprints", a.addBlueprint)
+	m.HandleFunc("GET /api/blueprints/{typeEui}", a.getBlueprint)
+	m.HandleFunc("DELETE /api/blueprints/{typeEui}", a.deleteBlueprint)
+	m.HandleFunc("POST /api/blueprints/{typeEui}/decode", a.decodeBlueprint)
+	m.HandleFunc("PUT /api/endpoints/{eui}/blueprint", a.setEndPointBlueprint)
 	return m
 }
 
@@ -109,6 +132,9 @@ type epView struct {
 	store.EndPoint
 	State         *store.State         `json:"state,omitempty"`
 	Registrations []store.Registration `json:"registrations"`
+	// Passport is the passport record of an imported end-point, without keys. Only for
+	// GET /api/endpoints/{eui}.
+	Passport json.RawMessage `json:"passport,omitempty"`
 }
 
 func (a *API) view(e store.EndPoint) epView {
@@ -139,7 +165,9 @@ func (a *API) getEP(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, err)
 		return
 	}
-	reply(w, 200, a.view(e))
+	v := a.view(e)
+	v.Passport = e.Passport
+	reply(w, 200, v)
 }
 
 func (a *API) putEP(w http.ResponseWriter, r *http.Request) {
@@ -153,7 +181,14 @@ func (a *API) putEP(w http.ResponseWriter, r *http.Request) {
 	if q.Class == "" {
 		q.Class = "a"
 	}
-	e := store.EndPoint{EUI: q.EUI, NwkKey: q.NwkKey, Name: q.Name, Class: q.Class, PreAttach: q.PreAttach, AttachCnt: q.AttachCnt, PacketCnt: q.PacketCnt}
+	e := store.EndPoint{EUI: q.EUI, NwkKey: q.NwkKey, Name: q.Name, Class: q.Class, PreAttach: q.PreAttach, AttachCnt: q.AttachCnt, PacketCnt: q.PacketCnt,
+		Blueprint: strings.ToUpper(q.Blueprint)}
+	if e.Blueprint != "" {
+		if _, err := a.Store.Blueprint(e.Blueprint); err != nil {
+			fail(w, 400, fmt.Errorf("blueprint %s: add it first: %w", e.Blueprint, err))
+			return
+		}
+	}
 	if q.ShAddr != "" {
 		sh, err := idt.ParseShortAddr(q.ShAddr)
 		if err != nil {
@@ -190,6 +225,19 @@ func (a *API) uplinks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, 200, l)
+}
+
+// removeSC disconnects from a Service Center and moves its folder aside.
+func (a *API) removeSC(w http.ResponseWriter, r *http.Request) {
+	err := a.Node.RemoveServiceCenter(r.PathValue("name"))
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		fail(w, 404, err)
+	case err != nil:
+		fail(w, 500, err)
+	default:
+		w.WriteHeader(204)
+	}
 }
 
 // requestSC creates the key and the certificate request for a Service Center.

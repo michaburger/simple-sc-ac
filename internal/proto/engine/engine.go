@@ -155,6 +155,26 @@ func New(cfg Config) (*Engine, error) {
 	return e, nil
 }
 
+// IDs returns the next own operation ID and the last operation ID of the peer, for a
+// later session resume. seen is false while the peer started no operation.
+func (e *Engine) IDs() (next, lastPeer int64, seen bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.nextID, e.lastPeer, e.peerSeen
+}
+
+// ContinueIDs sets the next own operation ID after a resumed session, so that the IDs
+// continue from the previous session. An ID that would go backwards is refused.
+func (e *Engine) ContinueIDs(next int64) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if (e.cfg.Side == Opener && next < e.nextID) || (e.cfg.Side == Acceptor && next > e.nextID) {
+		return fmt.Errorf("engine: operation ID %d would go back from %d", next, e.nextID)
+	}
+	e.nextID = next
+	return nil
+}
+
 // Run reads and dispatches messages until the connection ends or ctx is cancelled. It
 // closes rw when it returns. The returned error is nil after a clean end of stream.
 func (e *Engine) Run(ctx context.Context, rw io.ReadWriteCloser) error {
@@ -264,6 +284,26 @@ func (e *Engine) traceMsg(dir trace.Direction, msg map[string]any, res schema.Re
 // send validates and writes one message. Own messages are always checked strictly: a
 // missing required field or a field outside the schema is a programming error.
 func (e *Engine) send(msg map[string]any) error {
+	if err := e.waitReady(); err != nil {
+		return err
+	}
+	e.sendMu.Lock()
+	defer e.sendMu.Unlock()
+	return e.write(msg)
+}
+
+// waitReady waits until Run has started, a Call may come before.
+func (e *Engine) waitReady() error {
+	select {
+	case <-e.ready:
+		return nil
+	case <-e.done:
+		return ErrClosed
+	}
+}
+
+// write validates, encodes and writes one message. The caller holds sendMu.
+func (e *Engine) write(msg map[string]any) error {
 	res := e.cfg.Schema.Validate(msg)
 	if len(res.Findings) > 0 {
 		e.traceMsg(trace.Out, msg, res)
@@ -273,13 +313,6 @@ func (e *Engine) send(msg map[string]any) error {
 	if err != nil {
 		return err
 	}
-	select { // a Call may come before Run has started
-	case <-e.ready:
-	case <-e.done:
-		return ErrClosed
-	}
-	e.sendMu.Lock()
-	defer e.sendMu.Unlock()
 	e.mu.Lock()
 	closed := e.closed
 	e.mu.Unlock()
@@ -321,9 +354,16 @@ func (e *Engine) CallCheck(ctx context.Context, command string, fields map[strin
 	if !e.mayStart(op) {
 		return nil, fmt.Errorf("engine: %q is not started by this side", command)
 	}
+	if err := e.waitReady(); err != nil {
+		return nil, err
+	}
+	// The ID is taken and the message written under one lock, so that parallel calls
+	// reach the peer with their IDs in order.
+	e.sendMu.Lock()
 	e.mu.Lock()
 	if e.closed {
 		e.mu.Unlock()
+		e.sendMu.Unlock()
 		return nil, ErrClosed
 	}
 	id := e.nextID
@@ -335,8 +375,9 @@ func (e *Engine) CallCheck(ctx context.Context, command string, fields map[strin
 	c := &call{op: op, reply: make(chan map[string]any, 1)}
 	e.pending[id] = c
 	e.mu.Unlock()
-
-	if err := e.send(message(command, id, fields)); err != nil {
+	err := e.write(message(command, id, fields))
+	e.sendMu.Unlock()
+	if err != nil {
 		e.drop(id)
 		return nil, err
 	}

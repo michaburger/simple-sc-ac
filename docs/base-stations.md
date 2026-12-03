@@ -102,6 +102,16 @@ The base station asks for a version when it connects. simple-sc speaks 1.0 and 1
 uses the one the base station asks for. On 1.0 there are no class B and C features. See
 `SSCAC_BSSCI_POLICY` in the [configuration](configuration.md).
 
+## When the connection is lost
+
+A base station that loses its connection can resume the session when it connects again.
+simple-sc keeps the session for 48 hours, see `session_retention` in the
+[configuration](configuration.md). On a resume the base station keeps the end-points it
+knows, simple-sc does not send them again. A new session, or a resume that does not fit,
+starts over: simple-sc sends all attached end-points again and drops the downlinks that
+were waiting at the base station. A base station that disconnects without asking to keep
+the session starts over next time.
+
 ## Adding end-points
 
 End-points have to be known to simple-sc before they can attach. Add each with its EUI

@@ -3,6 +3,7 @@ package registry
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -183,4 +184,26 @@ func (r *Registry) UsageOf(acEui string, days int) ([]Usage, error) {
 		out = append(out, *u)
 	}
 	return out, nil
+}
+
+// ErrInUse is returned when an entry still has end-points.
+var ErrInUse = errors.New("registry: still in use")
+
+// DeleteApplicationCenter removes an Application Center that owns no end-points.
+func (r *Registry) DeleteApplicationCenter(eui string) error {
+	var n int
+	if err := r.db.QueryRow(`SELECT COUNT(*) FROM end_point WHERE owner_ac = ?`, eui).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return fmt.Errorf("%w: %d end-points belong to it, remove them first or disable it", ErrInUse, n)
+	}
+	res, err := r.db.Exec(`DELETE FROM application_center WHERE ac_eui = ?`, eui)
+	if err != nil {
+		return err
+	}
+	if k, _ := res.RowsAffected(); k == 0 {
+		return ErrNotFound
+	}
+	return nil
 }

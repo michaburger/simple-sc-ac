@@ -1,7 +1,9 @@
 // Command sim-bs is a simulated base station. It connects to a Service Center over BSSCI,
-// attaches simulated end-points and sends uplinks.
+// attaches simulated end-points, sends uplinks and sends queued downlinks in the windows.
 //
 //	sim-bs -sc localhost:16107 -data ./data -ep 02-00-00-00-00-00-00-01:<key> -uplinks 3
+//	sim-bs -ep-file endpoints.txt
+//	sim-bs -ep-file endpoints.txt -uplinks 20 -interval 5s -dl-open
 //
 // -data points to the data directory of a local simple-sc: the tool then takes the lab CA
 // from there and issues itself a certificate. The keys of simulated end-points are test
@@ -46,9 +48,23 @@ func run() error {
 	uplinks := flag.Int("uplinks", 1, "uplinks per end-point")
 	interval := flag.Duration("interval", time.Second, "time between uplinks")
 	detach := flag.Bool("detach", false, "detach the end-points at the end")
+	dlOpen := flag.Bool("dl-open", false, "uplinks open a downlink window, queued downlinks are sent in it")
+	dlExpiry := flag.Duration("dl-expiry", 5*time.Minute, "a queued downlink without a window expires after this time")
 	var eps epList
 	flag.Var(&eps, "ep", "simulated end-point EUI:KEY (test key, 32 hex digits), repeatable")
+	epFile := flag.String("ep-file", "", "file with one EUI:KEY per line, e.g. from passport-gen")
 	flag.Parse()
+	if *epFile != "" {
+		data, err := os.ReadFile(*epFile)
+		if err != nil {
+			return err
+		}
+		for _, line := range strings.Split(string(data), "\n") {
+			if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+				eps = append(eps, line)
+			}
+		}
+	}
 
 	eui, err := idt.ParseEUI64(*euiS)
 	if err != nil {
@@ -81,7 +97,7 @@ func run() error {
 		sn = strings.Split(*scAddr, ":")[0]
 	}
 	ctx := context.Background()
-	b, err := bs.Dial(ctx, *scAddr, bs.Config{EUI: eui, Version: *ver, Bidi: true, Schemas: set,
+	b, err := bs.Dial(ctx, *scAddr, bs.Config{EUI: eui, Version: *ver, Bidi: true, Schemas: set, DLExpiry: *dlExpiry,
 		TLS: &tls.Config{Certificates: []tls.Certificate{cert}, RootCAs: ca.Pool(), ServerName: sn}})
 	if err != nil {
 		return fmt.Errorf("connect: %w", err)
@@ -103,7 +119,7 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		sim := &bs.EndPoint{EUI: epEUI, NwkKey: key[:]}
+		sim := &bs.EndPoint{EUI: epEUI, NwkKey: key[:], DlOpen: *dlOpen}
 		res, err := b.Attach(ctx, sim, 12, -75)
 		if err != nil {
 			fmt.Printf("attach %s: %v\n", epEUI, err)
@@ -112,6 +128,7 @@ func run() error {
 		fmt.Printf("attached %s, short address %s, session key matches: %v\n", epEUI, idt.ShortAddr(res.ShAddr), string(res.NwkSnKey) == string(res.Expected))
 		sims = append(sims, sim)
 	}
+	shown := 0
 	for i := 1; i <= *uplinks; i++ {
 		for _, sim := range sims {
 			sim.PacketCnt++
@@ -120,6 +137,10 @@ func run() error {
 				fmt.Printf("uplink %s %d: %v\n", sim.EUI, sim.PacketCnt, err)
 			} else {
 				fmt.Printf("uplink %s packetCnt %d\n", sim.EUI, sim.PacketCnt)
+			}
+			for _, d := range b.Sent()[shown:] {
+				fmt.Printf("downlink %s queId %d sent after packetCnt %d: %X\n", d.EPEui, d.QueID, d.SentCnt, d.SentData)
+				shown++
 			}
 		}
 		if i < *uplinks {

@@ -57,6 +57,9 @@ type Record struct {
 	// time from the protected header. Both are empty for a cleartext document.
 	Signer string
 	IAT    time.Time
+	// Keys is the key material, from the plaintext fields or decrypted from encKeys. Set
+	// only for records without errors.
+	Keys Keys
 	// Fields is the effective record: the type's fields with the end-point's fields
 	// merged over them. Values are as returned by jsonschema.Decode.
 	Fields   map[string]any
@@ -104,6 +107,8 @@ type Options struct {
 	// LastIAT returns the iat of the record last accepted for an end-point, for the
 	// anti-rollback rule of clause 6. Nil: no end-point has been accepted before.
 	LastIAT func(epEui string) (time.Time, bool)
+	// Keys are the AC's key-encryption keys for encKeys (clause 5).
+	Keys []DecryptionKey
 	// Now is the current time, nil for time.Now. For tests.
 	Now func() time.Time
 }
@@ -266,11 +271,16 @@ func (r *Reader) Read(data []byte, opt Options) *Document {
 	}
 
 	markDuplicates(doc.Records)
+	for _, rec := range doc.Records {
+		if rec.OK() {
+			takeKeys(rec, opt.Keys)
+		}
+	}
 	return doc
 }
 
 // markDuplicates rejects every record of an end-point that appears more than once: one
-// document or file describes each end-point once (D-44).
+// document or file describes each end-point once.
 func markDuplicates(records []*Record) {
 	seen := map[string][]*Record{}
 	for _, rec := range records {

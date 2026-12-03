@@ -1,7 +1,7 @@
 # One image per program: docker build --build-arg PROGRAM=simple-sc -f deploy/docker/Dockerfile .
 # Multi-architecture: docker buildx build --platform linux/amd64,linux/arm64 ...
-# All state lives in /data (mount a volume there). The image contains no schema files,
-# put them into /data/schemas or set SSCAC_SCHEMA_DIR.
+# All state lives in /data (mount a volume there). The schema files are built in, files
+# in /data/schemas replace or add versions.
 
 FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build
 ARG PROGRAM=simple-sc

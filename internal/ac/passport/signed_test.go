@@ -148,7 +148,7 @@ func TestSignedFile(t *testing.T) {
 	f := file(t, "1.0",
 		sign(t, key, jose.ES256, payload(t, eui1), iat0.Unix()),
 		sign(t, key, jose.ES256, payload(t, eui2), float64(iat0.Unix())+0.5))
-	d := reader(t).ReadFile(f, trust, Options{})
+	d := reader(t).ReadFile(f, trust, withKeys(Options{}))
 	if len(d.Accepted()) != 2 {
 		t.Fatalf("document %v, records %s / %s", d.Findings, findings(d.Records[0]), findings(d.Records[1]))
 	}
@@ -161,11 +161,11 @@ func TestSignedFile(t *testing.T) {
 func TestSignatureNotTrusted(t *testing.T) {
 	key, other := newKey(t, elliptic.P256()), newKey(t, elliptic.P256())
 	trust := trustWith(t, "acme", pemPublic(t, &other.PublicKey))
-	r := only(t, reader(t).ReadFile(file(t, "1.0", sign(t, key, jose.ES256, payload(t, eui1), iat0.Unix())), trust, Options{}))
+	r := only(t, reader(t).ReadFile(file(t, "1.0", sign(t, key, jose.ES256, payload(t, eui1), iat0.Unix())), trust, withKeys(Options{})))
 	if r.OK() || !hasFinding(r.Findings, "/passports/0", "no manufacturer key matches") {
 		t.Fatal(findings(r))
 	}
-	r = only(t, reader(t).ReadFile(file(t, "1.0", sign(t, key, jose.ES256, payload(t, eui1), iat0.Unix())), &Trust{}, Options{}))
+	r = only(t, reader(t).ReadFile(file(t, "1.0", sign(t, key, jose.ES256, payload(t, eui1), iat0.Unix())), &Trust{}, withKeys(Options{})))
 	if r.OK() || !hasFinding(r.Findings, "/passports/0", "no manufacturer key is configured") {
 		t.Fatal(findings(r))
 	}
@@ -179,32 +179,32 @@ func TestCertificateChain(t *testing.T) {
 	otherCA := cert(t, "Other Root", &otherCAKey.PublicKey, nil, otherCAKey, from, to, true)
 	rec := sign(t, leafKey, jose.ES256, payload(t, eui1), iat0.Unix(), leaf)
 
-	r := only(t, reader(t).ReadFile(file(t, "1.0", rec), trustWith(t, "acme-root", pemCert(ca)), Options{}))
+	r := only(t, reader(t).ReadFile(file(t, "1.0", rec), trustWith(t, "acme-root", pemCert(ca)), withKeys(Options{})))
 	if !r.OK() || r.Signer != "acme-root" {
 		t.Fatalf("chain to the anchor: signer %q, %s", r.Signer, findings(r))
 	}
 
 	// The certificate in x5c alone is not trusted.
 	unrelated := newKey(t, elliptic.P256())
-	r = only(t, reader(t).ReadFile(file(t, "1.0", rec), trustWith(t, "x", pemPublic(t, &unrelated.PublicKey)), Options{}))
+	r = only(t, reader(t).ReadFile(file(t, "1.0", rec), trustWith(t, "x", pemPublic(t, &unrelated.PublicKey)), withKeys(Options{})))
 	if r.OK() || !hasFinding(r.Findings, "/passports/0", "no trust anchor is configured") {
 		t.Fatal(findings(r))
 	}
-	r = only(t, reader(t).ReadFile(file(t, "1.0", rec), trustWith(t, "other", pemCert(otherCA)), Options{}))
+	r = only(t, reader(t).ReadFile(file(t, "1.0", rec), trustWith(t, "other", pemCert(otherCA)), withKeys(Options{})))
 	if r.OK() || !hasFinding(r.Findings, "/passports/0", "does not chain to a trust anchor") {
 		t.Fatal(findings(r))
 	}
 
 	// A record without x5c and an anchor only.
 	plain := sign(t, leafKey, jose.ES256, payload(t, eui1), iat0.Unix())
-	r = only(t, reader(t).ReadFile(file(t, "1.0", plain), trustWith(t, "acme-root", pemCert(ca)), Options{}))
+	r = only(t, reader(t).ReadFile(file(t, "1.0", plain), trustWith(t, "acme-root", pemCert(ca)), withKeys(Options{})))
 	if r.OK() || !hasFinding(r.Findings, "/passports/0", "no x5c certificate") {
 		t.Fatal(findings(r))
 	}
 
 	// x5c with a certificate that does not belong to the signing key.
 	wrong := sign(t, newKey(t, elliptic.P256()), jose.ES256, payload(t, eui1), iat0.Unix(), leaf)
-	r = only(t, reader(t).ReadFile(file(t, "1.0", wrong), trustWith(t, "acme-root", pemCert(ca)), Options{}))
+	r = only(t, reader(t).ReadFile(file(t, "1.0", wrong), trustWith(t, "acme-root", pemCert(ca)), withKeys(Options{})))
 	if r.OK() || !hasFinding(r.Findings, "/passports/0", "does not match the certificate") {
 		t.Fatal(findings(r))
 	}
@@ -218,11 +218,11 @@ func TestChainCheckedAtSigningTime(t *testing.T) {
 	trust := trustWith(t, "old-root", pemCert(ca))
 
 	inside := sign(t, leafKey, jose.ES256, payload(t, eui1), time.Date(2020, 6, 1, 0, 0, 0, 0, time.UTC).Unix(), leaf)
-	if r := only(t, reader(t).ReadFile(file(t, "1.0", inside), trust, Options{})); !r.OK() {
+	if r := only(t, reader(t).ReadFile(file(t, "1.0", inside), trust, withKeys(Options{}))); !r.OK() {
 		t.Fatalf("signed while the certificate was valid: %s", findings(r))
 	}
 	after := sign(t, leafKey, jose.ES256, payload(t, eui1), time.Date(2022, 6, 1, 0, 0, 0, 0, time.UTC).Unix(), leaf)
-	if r := only(t, reader(t).ReadFile(file(t, "1.0", after), trust, Options{})); r.OK() {
+	if r := only(t, reader(t).ReadFile(file(t, "1.0", after), trust, withKeys(Options{}))); r.OK() {
 		t.Fatal("signed after the certificate expired")
 	}
 }
@@ -243,7 +243,7 @@ func TestOnlyES256(t *testing.T) {
 		"RS256": sign(t, rsaKey, jose.RS256, payload(t, eui1), iat0.Unix()),
 		"none":  none,
 	} {
-		r := only(t, reader(t).ReadFile(file(t, "1.0", rec), trust, Options{}))
+		r := only(t, reader(t).ReadFile(file(t, "1.0", rec), trust, withKeys(Options{})))
 		if r.OK() || !hasFinding(r.Findings, "/passports/0", "signed with ES256") {
 			t.Errorf("%s: %s", name, findings(r))
 		}
@@ -254,7 +254,7 @@ func TestJSONSerializationRefused(t *testing.T) {
 	key := newKey(t, elliptic.P256())
 	s, _ := jose.NewSigner(jose.SigningKey{Algorithm: jose.ES256, Key: key}, (&jose.SignerOptions{}).WithHeader("iat", iat0.Unix()))
 	obj, _ := s.Sign(payload(t, eui1))
-	r := only(t, reader(t).ReadFile(file(t, "1.0", obj.FullSerialize()), trustWith(t, "acme", pemPublic(t, &key.PublicKey)), Options{}))
+	r := only(t, reader(t).ReadFile(file(t, "1.0", obj.FullSerialize()), trustWith(t, "acme", pemPublic(t, &key.PublicKey)), withKeys(Options{})))
 	if r.OK() {
 		t.Fatal("the JSON serialization is not the delivered form")
 	}
@@ -265,7 +265,7 @@ func TestTamperedPayload(t *testing.T) {
 	rec := sign(t, key, jose.ES256, payload(t, eui1), iat0.Unix())
 	parts := strings.Split(rec, ".")
 	parts[1] = base64.RawURLEncoding.EncodeToString(payload(t, eui2))
-	r := only(t, reader(t).ReadFile(file(t, "1.0", strings.Join(parts, ".")), trustWith(t, "acme", pemPublic(t, &key.PublicKey)), Options{}))
+	r := only(t, reader(t).ReadFile(file(t, "1.0", strings.Join(parts, ".")), trustWith(t, "acme", pemPublic(t, &key.PublicKey)), withKeys(Options{})))
 	if r.OK() || r.EpEUI != "" {
 		t.Fatalf("a changed payload is not read: %+v", r)
 	}
@@ -285,14 +285,14 @@ func TestIAT(t *testing.T) {
 		ok     bool
 		reason string
 	}{
-		{"missing", nil, Options{}, false, "missing"},
-		{"not a number", "2026-11-01", Options{}, false, "NumericDate"},
-		{"negative", -5, Options{}, false, "NumericDate"},
-		{"older than the last accepted", iat0.Unix() - 1, Options{LastIAT: last}, false, "older than the record last accepted"},
-		{"same as the last accepted", iat0.Unix(), Options{LastIAT: last}, true, ""},
-		{"newer", iat0.Unix() + 1, Options{LastIAT: last}, true, ""},
-		{"far in the future", iat0.Add(2 * time.Hour).Unix(), Options{Now: func() time.Time { return iat0 }}, false, "in the future"},
-		{"a little in the future", iat0.Add(30 * time.Minute).Unix(), Options{Now: func() time.Time { return iat0 }}, true, ""},
+		{"missing", nil, withKeys(Options{}), false, "missing"},
+		{"not a number", "2026-11-01", withKeys(Options{}), false, "NumericDate"},
+		{"negative", -5, withKeys(Options{}), false, "NumericDate"},
+		{"older than the last accepted", iat0.Unix() - 1, withKeys(Options{LastIAT: last}), false, "older than the record last accepted"},
+		{"same as the last accepted", iat0.Unix(), withKeys(Options{LastIAT: last}), true, ""},
+		{"newer", iat0.Unix() + 1, withKeys(Options{LastIAT: last}), true, ""},
+		{"far in the future", iat0.Add(2 * time.Hour).Unix(), withKeys(Options{Now: func() time.Time { return iat0 }}), false, "in the future"},
+		{"a little in the future", iat0.Add(30 * time.Minute).Unix(), withKeys(Options{Now: func() time.Time { return iat0 }}), true, ""},
 	}
 	for _, c := range cases {
 		r := read(c.iat, c.opt)
@@ -301,7 +301,7 @@ func TestIAT(t *testing.T) {
 		}
 	}
 	// The rule is per end-point: another end-point with an old iat is not affected.
-	other := only(t, reader(t).ReadFile(file(t, "1.0", sign(t, key, jose.ES256, payload(t, eui2), iat0.Unix()-100)), trust, Options{LastIAT: last}))
+	other := only(t, reader(t).ReadFile(file(t, "1.0", sign(t, key, jose.ES256, payload(t, eui2), iat0.Unix()-100)), trust, withKeys(Options{LastIAT: last})))
 	if !other.OK() {
 		t.Error(findings(other))
 	}
@@ -311,7 +311,7 @@ func TestPayloadProblems(t *testing.T) {
 	key := newKey(t, elliptic.P256())
 	trust := trustWith(t, "acme", pemPublic(t, &key.PublicKey))
 	read := func(p []byte) *Record {
-		return only(t, reader(t).ReadFile(file(t, "1.0", sign(t, key, jose.ES256, p, iat0.Unix())), trust, Options{}))
+		return only(t, reader(t).ReadFile(file(t, "1.0", sign(t, key, jose.ES256, p, iat0.Unix())), trust, withKeys(Options{})))
 	}
 
 	r := read(doc(t, baseType(), baseEP(eui1), baseEP(eui2)))
@@ -340,7 +340,7 @@ func TestDuplicateAcrossRecords(t *testing.T) {
 	f := file(t, "1.0",
 		sign(t, key, jose.ES256, payload(t, eui1), iat0.Unix()),
 		sign(t, key, jose.ES256, payload(t, eui1), iat0.Unix()+10))
-	d := reader(t).ReadFile(f, trustWith(t, "acme", pemPublic(t, &key.PublicKey)), Options{})
+	d := reader(t).ReadFile(f, trustWith(t, "acme", pemPublic(t, &key.PublicKey)), withKeys(Options{}))
 	if len(d.Accepted()) != 0 || !hasFinding(d.Records[0].Findings, "epEui", "appears 2 times") {
 		t.Fatalf("%s / %s", findings(d.Records[0]), findings(d.Records[1]))
 	}
@@ -348,11 +348,11 @@ func TestDuplicateAcrossRecords(t *testing.T) {
 
 func TestCleartextFile(t *testing.T) {
 	clear := payload(t, eui1)
-	d := reader(t).ReadFile(clear, &Trust{}, Options{})
-	if d.OK() || !hasFinding(d.Findings, "", "allow_unsigned_passports is off") {
+	d := reader(t).ReadFile(clear, &Trust{}, withKeys(Options{}))
+	if d.OK() || !hasFinding(d.Findings, "", "allow_unsigned in [passport] is off") {
 		t.Fatalf("unsigned refused by default: %v", d.Findings)
 	}
-	d = reader(t).ReadFile(clear, &Trust{}, Options{AllowUnsigned: true})
+	d = reader(t).ReadFile(clear, &Trust{}, withKeys(Options{AllowUnsigned: true}))
 	if len(d.Accepted()) != 1 || d.Records[0].Passport != -1 || d.Records[0].Signer != "" {
 		t.Fatalf("unsigned allowed: %v %+v", d.Findings, d.Records)
 	}
@@ -368,12 +368,12 @@ func TestFileErrors(t *testing.T) {
 		`{"version": "1.0", "passports": [], "x": 1, "x": 2}`: "appears twice",
 	}
 	for in, want := range cases {
-		d := reader(t).ReadFile([]byte(in), &Trust{}, Options{})
+		d := reader(t).ReadFile([]byte(in), &Trust{}, withKeys(Options{}))
 		if d.OK() || !hasFinding(d.Findings, d.Findings[0].Where, want) {
 			t.Errorf("%s: want ...%s..., got %v", in, want, d.Findings)
 		}
 	}
-	d := reader(t).ReadFile([]byte(`{"version": "1.0", "passports": [5], "note": "x"}`), &Trust{}, Options{})
+	d := reader(t).ReadFile([]byte(`{"version": "1.0", "passports": [5], "note": "x"}`), &Trust{}, withKeys(Options{}))
 	if !d.OK() || d.Records[0].OK() || !hasFinding(d.Findings, "/note", "ignored") {
 		t.Errorf("element not a string: %v / %s", d.Findings, findings(d.Records[0]))
 	}
@@ -386,7 +386,7 @@ func TestPayloadVersionDiffers(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := newKey(t, elliptic.P256())
-	rec := only(t, r.ReadFile(file(t, "1.1", sign(t, key, jose.ES256, payload(t, eui1), iat0.Unix())), trustWith(t, "acme", pemPublic(t, &key.PublicKey)), Options{}))
+	rec := only(t, r.ReadFile(file(t, "1.1", sign(t, key, jose.ES256, payload(t, eui1), iat0.Unix())), trustWith(t, "acme", pemPublic(t, &key.PublicKey)), withKeys(Options{})))
 	if !rec.OK() || !hasFinding(rec.Findings, "/passports/0/payload/version", "the file says") {
 		t.Fatal(findings(rec))
 	}

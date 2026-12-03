@@ -1,17 +1,62 @@
 package passport
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"strings"
 	"testing"
 	"testing/fstest"
 
+	"github.com/go-jose/go-jose/v4"
+
 	"github.com/michaburger/simple-sc-ac/schemas"
 )
 
-// A syntactically valid JWE compact serialization. Its content is not used before the
-// decryption step.
-const jwe = "eyJhbGciOiJBMjU2S1ciLCJlbmMiOiJBMjU2R0NNIiwia2lkIjoiMSJ9.AAAA.BBBB.CCCC.DDDD"
+// testKEK is a pre-shared key-encryption key generated for the tests, jwe the key
+// material of a test end-point encrypted with it.
+var (
+	testKEK  = DecryptionKey{KID: "1", Alg: AlgA256KW, AES: randomBytes(32)}
+	jwe      = encryptKeys(testKEK, `{"nwkKey":"0123456789ABCDEF0123456789ABCDEF"}`)
+	testKEK2 = DecryptionKey{KID: "2", Alg: AlgA256KW, AES: randomBytes(32)}
+	jwe2     = encryptKeys(testKEK2, `{"nwkKey":"00112233445566778899AABBCCDDEEFF"}`)
+)
+
+func randomBytes(n int) []byte {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return b
+}
+
+// encryptKeys produces an encKeys value as a manufacturer would (clause 5).
+func encryptKeys(k DecryptionKey, keyObject string) string {
+	var rcpt jose.Recipient
+	if k.Alg == AlgRSA {
+		rcpt = jose.Recipient{Algorithm: jose.RSA_OAEP_256, Key: &k.RSA.PublicKey, KeyID: k.KID}
+	} else {
+		rcpt = jose.Recipient{Algorithm: jose.A256KW, Key: k.AES, KeyID: k.KID}
+	}
+	enc, err := jose.NewEncrypter(jose.A256GCM, rcpt, nil)
+	if err != nil {
+		panic(err)
+	}
+	obj, err := enc.Encrypt([]byte(keyObject))
+	if err != nil {
+		panic(err)
+	}
+	s, err := obj.CompactSerialize()
+	if err != nil {
+		panic(err)
+	}
+	return s
+}
+
+// withKeys adds the test key-encryption key to the options.
+func withKeys(o Options) Options {
+	o.Keys = append(o.Keys, testKEK, testKEK2)
+	return o
+}
 
 func reader(t *testing.T) *Reader {
 	t.Helper()
@@ -67,7 +112,7 @@ func hasFinding(fs []Finding, where, problem string) bool {
 // specification, with a blueprint object added to the mioty.blueprint type and a company
 // descriptor in place of the reserved name example, both of which the example itself
 // would fail on.
-const twoTypes = `{
+var twoTypes = `{
   "version": "1.0",
   "epTypes": [
     {
@@ -88,7 +133,7 @@ const twoTypes = `{
       "protocolDescriptor": "acme.sensor.v2",
       "syncUphold": 4096,
       "epInfo": [
-        { "epEui": "70-B3-D5-67-12-34-56-7A", "shAddr": "1A2D", "keyId": "2", "keyGen": "3", "encKeys": "` + jwe + `" }
+        { "epEui": "70-B3-D5-67-12-34-56-7A", "shAddr": "1A2D", "keyId": "2", "keyGen": "3", "encKeys": "` + jwe2 + `" }
       ]
     }
   ],
@@ -96,7 +141,7 @@ const twoTypes = `{
 }`
 
 func TestTwoTypesOverride(t *testing.T) {
-	d := reader(t).Read([]byte(twoTypes), Options{})
+	d := reader(t).Read([]byte(twoTypes), withKeys(Options{}))
 	if !d.OK() || len(d.Records) != 3 {
 		t.Fatalf("document: %v, %d records", d.Findings, len(d.Records))
 	}
@@ -134,7 +179,7 @@ func TestMergeObjectsKeyByKey(t *testing.T) {
 	ep := baseEP("70-B3-D5-67-12-34-56-78")
 	ep["epMeta"] = map[string]any{"line": "2", "lot": "L7", "drop": nil}
 	ep["calib"] = map[string]any{"humOffset": 0.5}
-	d := reader(t).Read(doc(t, typ, ep), Options{})
+	d := reader(t).Read(doc(t, typ, ep), withKeys(Options{}))
 	r := d.Records[0]
 	if !r.OK() {
 		t.Fatal(findings(r))
@@ -165,7 +210,7 @@ func TestMergeDoesNotShareState(t *testing.T) {
 
 func TestRawErrorsBelongToTheirEndPoint(t *testing.T) {
 	bad := baseEP("70-b3-d5-67-12-34-56-79") // lower case
-	d := reader(t).Read(doc(t, baseType(), baseEP("70-B3-D5-67-12-34-56-78"), bad), Options{})
+	d := reader(t).Read(doc(t, baseType(), baseEP("70-B3-D5-67-12-34-56-78"), bad), withKeys(Options{}))
 	if !d.OK() {
 		t.Fatal(d.Findings)
 	}
@@ -187,7 +232,7 @@ func TestTypeErrorsBelongToEveryEndPointOfTheType(t *testing.T) {
 	}
 	parsed["epTypes"].([]any)[0].(map[string]any)["hdrMode"] = 4
 	b, _ := json.Marshal(parsed)
-	d := reader(t).Read(b, Options{})
+	d := reader(t).Read(b, withKeys(Options{}))
 	// The second end-point overrides hdrMode, but the type's own value is still invalid
 	// and part of the signed record of every end-point of the type. The other type is
 	// not affected.
@@ -210,28 +255,28 @@ func TestEffectiveRecordRules(t *testing.T) {
 		where  string
 		reason string
 	}{
-		{"epEui missing", nil, func(e map[string]any) { delete(e, "epEui") }, Options{}, "epEui", "mandatory for every end-point"},
-		{"shAddr missing", nil, func(e map[string]any) { delete(e, "shAddr") }, Options{}, "shAddr", "mandatory"},
-		{"blueprint missing", func(t map[string]any) { t["protocolDescriptor"] = "mioty.blueprint" }, nil, Options{}, "blueprint", "mioty.blueprint"},
-		{"class b without syncUphold", func(t map[string]any) { t["epClass"] = "b" }, nil, Options{}, "syncUphold", "class b"},
-		{"class c without startIdxC", func(t map[string]any) { t["epClass"] = "c"; t["syncUphold"] = 1; t["densityC"] = true }, nil, Options{}, "startIdxC", "class c"},
-		{"class c without densityC", func(t map[string]any) { t["epClass"] = "c"; t["syncUphold"] = 1; t["startIdxC"] = 3 }, nil, Options{}, "densityC", "class c"},
-		{"reserved name example", func(t map[string]any) { t["protocolDescriptor"] = "example.sensor.v2" }, nil, Options{}, "protocolDescriptor", "reserved"},
-		{"unknown mioty descriptor", func(t map[string]any) { t["protocolDescriptor"] = "mioty.lorem" }, nil, Options{}, "protocolDescriptor", "not a protocol descriptor defined"},
-		{"both key forms", nil, func(e map[string]any) { e["nwkKey"] = "0123456789ABCDEF0123456789ABCDEF" }, Options{AllowPlaintextKeys: true}, "encKeys", "mutually exclusive"},
-		{"no keys", nil, func(e map[string]any) { delete(e, "encKeys") }, Options{}, "", "no key material"},
-		{"appKey alone", nil, func(e map[string]any) { delete(e, "encKeys"); e["appKey"] = "0123456789ABCDEF0123456789ABCDEF" }, Options{AllowPlaintextKeys: true}, "nwkKey", "appKey is given"},
-		{"plaintext not allowed", nil, func(e map[string]any) { delete(e, "encKeys"); e["nwkKey"] = "0123456789ABCDEF0123456789ABCDEF" }, Options{}, "nwkKey", "allow_plaintext_keys"},
+		{"epEui missing", nil, func(e map[string]any) { delete(e, "epEui") }, withKeys(Options{}), "epEui", "mandatory for every end-point"},
+		{"shAddr missing", nil, func(e map[string]any) { delete(e, "shAddr") }, withKeys(Options{}), "shAddr", "mandatory"},
+		{"blueprint missing", func(t map[string]any) { t["protocolDescriptor"] = "mioty.blueprint" }, nil, withKeys(Options{}), "blueprint", "mioty.blueprint"},
+		{"class b without syncUphold", func(t map[string]any) { t["epClass"] = "b" }, nil, withKeys(Options{}), "syncUphold", "class b"},
+		{"class c without startIdxC", func(t map[string]any) { t["epClass"] = "c"; t["syncUphold"] = 1; t["densityC"] = true }, nil, withKeys(Options{}), "startIdxC", "class c"},
+		{"class c without densityC", func(t map[string]any) { t["epClass"] = "c"; t["syncUphold"] = 1; t["startIdxC"] = 3 }, nil, withKeys(Options{}), "densityC", "class c"},
+		{"reserved name example", func(t map[string]any) { t["protocolDescriptor"] = "example.sensor.v2" }, nil, withKeys(Options{}), "protocolDescriptor", "reserved"},
+		{"unknown mioty descriptor", func(t map[string]any) { t["protocolDescriptor"] = "mioty.lorem" }, nil, withKeys(Options{}), "protocolDescriptor", "not a protocol descriptor defined"},
+		{"both key forms", nil, func(e map[string]any) { e["nwkKey"] = "0123456789ABCDEF0123456789ABCDEF" }, withKeys(Options{AllowPlaintextKeys: true}), "encKeys", "mutually exclusive"},
+		{"no keys", nil, func(e map[string]any) { delete(e, "encKeys") }, withKeys(Options{}), "", "no key material"},
+		{"appKey alone", nil, func(e map[string]any) { delete(e, "encKeys"); e["appKey"] = "0123456789ABCDEF0123456789ABCDEF" }, withKeys(Options{AllowPlaintextKeys: true}), "nwkKey", "appKey is given"},
+		{"plaintext not allowed", nil, func(e map[string]any) { delete(e, "encKeys"); e["nwkKey"] = "0123456789ABCDEF0123456789ABCDEF" }, withKeys(Options{}), "nwkKey", "allow_plaintext_keys"},
 		{"keyId without encKeys", nil, func(e map[string]any) {
 			delete(e, "encKeys")
 			e["nwkKey"] = "0123456789ABCDEF0123456789ABCDEF"
 			e["keyId"] = "1"
-		}, Options{AllowPlaintextKeys: true}, "keyId", "only allowed together with encKeys"},
-		{"lower case key", nil, func(e map[string]any) { delete(e, "encKeys"); e["nwkKey"] = "0123456789abcdef0123456789abcdef" }, Options{AllowPlaintextKeys: true}, "/epTypes/0/epInfo/0/nwkKey", "does not match"},
-		{"nested epInfo", nil, func(e map[string]any) { e["epInfo"] = []any{} }, Options{}, "/epTypes/0/epInfo/0", "must not contain"},
-		{"profile on the end-point only", func(t map[string]any) { delete(t, "profile") }, func(e map[string]any) { e["profile"] = "eu868" }, Options{}, "/epTypes/0/profile", "missing, required"},
-		{"negative counter", nil, func(e map[string]any) { e["packetCnt"] = -1 }, Options{}, "/epTypes/0/epInfo/0/packetCnt", "at least 0"},
-		{"protocol descriptor upper case", func(t map[string]any) { t["protocolDescriptor"] = "Acme.sensor" }, nil, Options{}, "/epTypes/0/protocolDescriptor", "does not match"},
+		}, withKeys(Options{AllowPlaintextKeys: true}), "keyId", "only allowed together with encKeys"},
+		{"lower case key", nil, func(e map[string]any) { delete(e, "encKeys"); e["nwkKey"] = "0123456789abcdef0123456789abcdef" }, withKeys(Options{AllowPlaintextKeys: true}), "/epTypes/0/epInfo/0/nwkKey", "does not match"},
+		{"nested epInfo", nil, func(e map[string]any) { e["epInfo"] = []any{} }, withKeys(Options{}), "/epTypes/0/epInfo/0", "must not contain"},
+		{"profile on the end-point only", func(t map[string]any) { delete(t, "profile") }, func(e map[string]any) { e["profile"] = "eu868" }, withKeys(Options{}), "/epTypes/0/profile", "missing, required"},
+		{"negative counter", nil, func(e map[string]any) { e["packetCnt"] = -1 }, withKeys(Options{}), "/epTypes/0/epInfo/0/packetCnt", "at least 0"},
+		{"protocol descriptor upper case", func(t map[string]any) { t["protocolDescriptor"] = "Acme.sensor" }, nil, withKeys(Options{}), "/epTypes/0/protocolDescriptor", "does not match"},
 	}
 	r := reader(t)
 	for _, c := range cases {
@@ -265,16 +310,16 @@ func TestValidVariants(t *testing.T) {
 			delete(e, "encKeys")
 			e["nwkKey"] = "0123456789ABCDEF0123456789ABCDEF"
 			e["appKey"] = "FEDCBA9876543210FEDCBA9876543210"
-		}, Options{AllowPlaintextKeys: true}},
+		}, withKeys(Options{AllowPlaintextKeys: true})},
 		{"class c complete", func(t map[string]any) {
 			t["epClass"] = "c"
 			t["syncUphold"] = 4096
 			t["startIdxC"] = 3
 			t["densityC"] = false
-		}, nil, Options{}},
-		{"alliance descriptor", func(t map[string]any) { t["protocolDescriptor"] = "mioty.iolink" }, nil, Options{}},
-		{"epClass on the end-point overrides", nil, func(e map[string]any) { e["epClass"] = "z" }, Options{}},
-		{"keyId with encKeys", nil, func(e map[string]any) { e["keyId"] = "1"; e["keyGen"] = "1" }, Options{}},
+		}, nil, withKeys(Options{})},
+		{"alliance descriptor", func(t map[string]any) { t["protocolDescriptor"] = "mioty.iolink" }, nil, withKeys(Options{})},
+		{"epClass on the end-point overrides", nil, func(e map[string]any) { e["epClass"] = "z" }, withKeys(Options{})},
+		{"keyId with encKeys", nil, func(e map[string]any) { e["keyId"] = "1"; e["keyGen"] = "1" }, withKeys(Options{})},
 	}
 	r := reader(t)
 	for _, c := range cases {
@@ -301,7 +346,7 @@ func TestWarnings(t *testing.T) {
 	ep["nwkKey"] = "00000000000000000000000000000000"
 	b := doc(t, typ, ep)
 	b = []byte(strings.Replace(string(b), `"version"`, `"comment":"x","version"`, 1))
-	d := reader(t).Read(b, Options{AllowPlaintextKeys: true})
+	d := reader(t).Read(b, withKeys(Options{AllowPlaintextKeys: true}))
 	r := d.Records[0]
 	if !d.OK() || !r.OK() {
 		t.Fatalf("warnings only: %v / %s", d.Findings, findings(r))
@@ -321,7 +366,7 @@ func TestWarnings(t *testing.T) {
 
 func TestDuplicateEndPoint(t *testing.T) {
 	eui := "70-B3-D5-67-12-34-56-78"
-	d := reader(t).Read(doc(t, baseType(), baseEP(eui), baseEP(eui)), Options{})
+	d := reader(t).Read(doc(t, baseType(), baseEP(eui), baseEP(eui)), withKeys(Options{}))
 	if len(d.Accepted()) != 0 {
 		t.Fatal("both records of a duplicated end-point are rejected")
 	}
@@ -343,7 +388,7 @@ func TestDocumentErrors(t *testing.T) {
 	}
 	r := reader(t)
 	for in, want := range cases {
-		d := r.Read([]byte(in), Options{})
+		d := r.Read([]byte(in), withKeys(Options{}))
 		if d.OK() || len(d.Accepted()) != 0 || !hasFinding(d.Findings, d.Findings[0].Where, want) {
 			t.Errorf("%s: want a document error ...%s..., got %v", in, want, d.Findings)
 		}
@@ -367,7 +412,7 @@ func TestSchemaLayers(t *testing.T) {
 		t.Fatalf("versions %s", got)
 	}
 	b := []byte(strings.Replace(twoTypes, `"version": "1.0"`, `"version": "1.1"`, 1))
-	if d := r.Read(b, Options{}); len(d.Accepted()) != 3 {
+	if d := r.Read(b, withKeys(Options{})); len(d.Accepted()) != 3 {
 		t.Fatalf("version 1.1: %v", d.Findings)
 	}
 

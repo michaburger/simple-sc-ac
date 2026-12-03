@@ -41,6 +41,7 @@ func logger() *slog.Logger {
 }
 
 type sc struct {
+	eui            idt.EUI64
 	dir            string
 	ca             *labca.CA
 	reg            *registry.Registry
@@ -52,7 +53,12 @@ type sc struct {
 
 func startSC(t *testing.T) *sc {
 	t.Helper()
-	s := &sc{dir: t.TempDir()}
+	return startSCEUI(t, scEUI)
+}
+
+func startSCEUI(t *testing.T, eui idt.EUI64) *sc {
+	t.Helper()
+	s := &sc{dir: t.TempDir(), eui: eui}
 	var err error
 	s.set, err = schema.Load(schemas.FS)
 	if err != nil {
@@ -66,12 +72,12 @@ func startSC(t *testing.T) *sc {
 	tc := &tls.Config{Certificates: []tls.Certificate{cert}, ClientCAs: s.ca.Pool(), ClientAuth: tls.RequireAndVerifyClientCert, MinVersion: tls.VersionTLS12}
 	s.reg, _ = registry.Open(filepath.Join(s.dir, "sc.sqlite"))
 	t.Cleanup(func() { s.reg.Close() })
-	s.scaci, err = scaci.New(scaci.Config{SCEui: scEUI, Schemas: s.set, Registry: s.reg, Log: logger(), TLS: tc,
+	s.scaci, err = scaci.New(scaci.Config{SCEui: s.eui, Schemas: s.set, Registry: s.reg, Log: logger(), TLS: tc,
 		Policy: version.Follow, Mode: engine.Strict, ResponseTimeout: 2 * time.Second, BufferAge: time.Hour, BufferMax: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.bssci, err = bssci.New(bssci.Config{SCEui: scEUI, Schemas: s.set, Registry: s.reg, Log: logger(), TLS: tc,
+	s.bssci, err = bssci.New(bssci.Config{SCEui: s.eui, Schemas: s.set, Registry: s.reg, Log: logger(), TLS: tc,
 		Policy: version.Follow, Mode: engine.Lenient, Unknown: "accept", ResponseTimeout: 2 * time.Second,
 		DedupWindow: 200 * time.Millisecond, StatusInterval: time.Hour, Events: s.scaci})
 	if err != nil {
@@ -106,13 +112,18 @@ type ac struct {
 // signs and returns a bundle, the AC imports it. The key never leaves the AC.
 func enrollAC(t *testing.T, s *sc, eui idt.EUI64, scName string) string {
 	t.Helper()
-	dir := t.TempDir()
+	return enrollInto(t, s, t.TempDir(), eui, scName)
+}
+
+// enrollInto enrolls the AC with the data folder dir at one more Service Center.
+func enrollInto(t *testing.T, s *sc, dir string, eui idt.EUI64, scName string) string {
+	t.Helper()
 	csrFile, err := node.Request(dir, scName, eui)
 	if err != nil {
 		t.Fatal(err)
 	}
 	csr, _ := os.ReadFile(csrFile)
-	b, err := scaci.Enroll(s.reg, s.ca, scEUI, scaci.EnrollRequest{Name: scName, ACEui: eui.String(), ACName: "test", Address: s.acAddr, ServerName: "127.0.0.1", CSR: csr})
+	b, err := scaci.Enroll(s.reg, s.ca, s.eui, scaci.EnrollRequest{Name: scName, ACEui: eui.String(), ACName: "test", Address: s.acAddr, ServerName: "127.0.0.1", CSR: csr})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +149,7 @@ func startAC(t *testing.T, s *sc, dir string, eui idt.EUI64) *ac {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { a.store.Close() })
-	a.node, err = node.New(node.Config{DataDir: dir, ACEui: eui, Schemas: s.set, Store: a.store, Log: logger(), ResponseTimeout: 2 * time.Second})
+	a.node, err = node.New(node.Config{DataDir: dir, ACEui: eui, Schemas: s.set, Store: a.store, Log: logger(), ResponseTimeout: 2 * time.Second, DedupWindow: 300 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,12 +182,17 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 
 func dialBS(t *testing.T, s *sc, eui idt.EUI64) *bs.BS {
 	t.Helper()
+	return dialBSWith(t, s, eui, "1.1.0", 0)
+}
+
+func dialBSWith(t *testing.T, s *sc, eui idt.EUI64, ver string, expiry time.Duration) *bs.BS {
+	t.Helper()
 	name := "bs-" + eui.String()
 	if _, err := s.ca.Issue(s.dir, labca.Request{Name: name, EUI: eui.String()}); err != nil {
 		t.Fatal(err)
 	}
 	cert, _ := tls.LoadX509KeyPair(filepath.Join(s.dir, name+".pem"), filepath.Join(s.dir, name+".key"))
-	b, err := bs.Dial(context.Background(), s.bsAddr, bs.Config{EUI: eui, Version: "1.1.0", Bidi: true, Schemas: s.set,
+	b, err := bs.Dial(context.Background(), s.bsAddr, bs.Config{EUI: eui, Version: ver, Bidi: true, Schemas: s.set, DLExpiry: expiry,
 		TLS: &tls.Config{Certificates: []tls.Certificate{cert}, RootCAs: s.ca.Pool(), ServerName: "127.0.0.1"}})
 	if err != nil {
 		t.Fatal(err)
@@ -296,6 +312,12 @@ func TestTrustNegative(t *testing.T) {
 	}
 	if err := c2.Deregister(context.Background(), ep.String()); !isCode(err, engine.EPERM) {
 		t.Fatalf("deregistering a foreign end-point: %v", err)
+	}
+	if err := c2.QueueDownlink(context.Background(), map[string]any{"epEui": uint64(ep), "queId": uint64(1), "cntDepend": false, "userData": []any{[]byte{1}}}); !isCode(err, engine.EPERM) {
+		t.Fatalf("downlink to a foreign end-point: %v", err)
+	}
+	if err := c2.RevokeDownlink(context.Background(), ep.String(), 1); !isCode(err, engine.EPERM) {
+		t.Fatalf("revoking at a foreign end-point: %v", err)
 	}
 
 	// second session with the same EUI and certificate

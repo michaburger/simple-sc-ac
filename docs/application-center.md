@@ -148,6 +148,11 @@ Center show what was delivered and what was dropped:
 curl localhost:8107/api/usage
 ```
 
+When only the connection was lost, simple-ac resumes the session. The field `resumed` in
+`GET /api/servicecenters` shows it. After `simple-ac` stops, the next session is a new
+one. Either way simple-ac registers its end-points again, and simple-sc keeps their
+attachment when nothing changed.
+
 ## Lock an Application Center out
 
 On the Service Center:
@@ -158,6 +163,37 @@ curl -X POST localhost:8107/api/applicationcenters/02-8F-D3-66-21-EF-F2-B6/disab
 
 Its connection is closed and refused from then on, its end-points stay registered. Enable
 it again with `/enable`.
+
+To remove it for good, remove its end-points first, then:
+
+```sh
+curl -X DELETE localhost:8107/api/applicationcenters/02-8F-D3-66-21-EF-F2-B6
+```
+
+## Several Service Centers
+
+simple-ac can use several networks at once: repeat the three steps above for each Service
+Center, with its own name. Every end-point is registered at every connected Service
+Center.
+
+- When two networks hear the same uplink, simple-ac waits `dedup_window` (500 ms) for the
+  second one and passes the uplink on once, with the receptions of both. A copy that comes
+  later adds its receptions to the stored uplink and goes to the
+  [legacy MQTT](legacy-mqtt.md) `uplinkDuplicate` topic.
+- A [downlink](downlinks.md) goes through the Service Center that heard the end-point
+  last.
+- A class b or c end-point is registered at one Service Center only, because its timing
+  belongs to one network.
+
+To stop using a Service Center, on the Application Center:
+
+```sh
+curl -X DELETE localhost:8108/api/servicecenters/lab
+```
+
+or `simple-ac sc remove lab` while simple-ac is stopped. Its folder, with the key, moves to
+`data/sc-removed`. The end-points stay registered at that Service Center until its
+operator removes them.
 
 ## When it does not connect
 

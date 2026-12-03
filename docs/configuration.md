@@ -46,6 +46,7 @@ listen = "127.0.0.1:8107"
 | `mode` | `SSCAC_BSSCI_MODE` | `lenient` | `lenient` accepts small deviations from the specification and logs them, `strict` refuses them |
 | `response_timeout` | `SSCAC_BSSCI_RESPONSE_TIMEOUT` | `5s` | How long to wait for an answer |
 | `idle_ping` | `SSCAC_BSSCI_IDLE_PING` | `10s` | Ping after this much silence, `0s` off |
+| `session_retention` | `SSCAC_BSSCI_SESSION_RETENTION` | `48h` | How long a lost session is kept, so that the base station can resume it. A negative value turns resume off |
 | `status_interval` | `SSCAC_BSSCI_STATUS_INTERVAL` | `60s` | How often to ask base stations for their status, `0s` off |
 | `dedup_window` | `SSCAC_BSSCI_DEDUP_WINDOW` | `500ms` | Receptions of the same uplink within this time are merged |
 
@@ -60,6 +61,7 @@ Durations are written like `500ms`, `10s`, `5m`.
 | `mode` | `SSCAC_SCACI_MODE` | `strict` | `strict` refuses messages that do not match the specification, `lenient` logs them |
 | `response_timeout` | `SSCAC_SCACI_RESPONSE_TIMEOUT` | `5s` | How long to wait for an answer |
 | `idle_ping` | `SSCAC_SCACI_IDLE_PING` | `10s` | Ping after this much silence |
+| `session_retention` | `SSCAC_SCACI_SESSION_RETENTION` | `48h` | How long a lost session is kept, so that the Application Center can resume it. A negative value turns resume off |
 | `buffer_age` | `SSCAC_SCACI_BUFFER_AGE` | `24h` | Uplinks for an offline Application Center are kept this long |
 | `buffer_max` | `SSCAC_SCACI_BUFFER_MAX` | `10000` | and at most this many per Application Center |
 
@@ -92,4 +94,33 @@ Centers are not in the configuration, they are the bundles in `data/sc`, added w
 | `data_dir`, `schema_dir`, `eui`, `log_level`, `trace_file` | as above | as above | Same as for simple-sc |
 | `response_timeout` | `SSCAC_RESPONSE_TIMEOUT` | `5s` | How long to wait for an answer of a Service Center |
 | `idle_ping` | `SSCAC_IDLE_PING` | `10s` | Ping after this much silence |
+| `dedup_window` | `SSCAC_DEDUP_WINDOW` | `500ms` | With an end-point at several Service Centers: how long to wait for the same uplink from the others |
 | `[admin] listen` | `SSCAC_ADMIN_LISTEN` | `127.0.0.1:8108` | Address of the REST interface, `-` switches it off |
+
+### `[passport]` End-Point Passport import
+
+| Key | Variable | Default | Meaning |
+|---|---|---|---|
+| `allow_plaintext_keys` | `SSCAC_PASSPORT_ALLOW_PLAINTEXT_KEYS` | `false` | Accept `nwkKey` and `appKey` in clear instead of `encKeys` |
+| `allow_unsigned` | `SSCAC_PASSPORT_ALLOW_UNSIGNED` | `false` | Accept a passport document without signatures |
+
+Both are for test and development. The specification requires every passport record to be
+signed and the keys to be encrypted. simple-ac logs a warning at start when one is on.
+
+### `[blueprint]` payload decoding
+
+| Key | Variable | Default | Meaning |
+|---|---|---|---|
+| `engine` | `SSCAC_BLUEPRINT_ENGINE` | `<data_dir>/blueprint/engine.js` if it exists | The [blueprint engine](blueprints.md#the-blueprint-engine). A file named here has to load |
+
+### `[legacy_mqtt]` legacy MQTT output
+
+| Key | Variable | Default | Meaning |
+|---|---|---|---|
+| `enabled` | `SSCAC_LEGACY_MQTT_ENABLED` | `false` | Publish in the form of the earlier Fraunhofer Application Center, see [legacy MQTT](legacy-mqtt.md) |
+| `broker` | `SSCAC_LEGACY_MQTT_BROKER` | `mqtt://localhost:1883` | `mqtt://host:port`, or `tls://host:port` for TLS |
+| `username`, `password` | `SSCAC_LEGACY_MQTT_USERNAME`, `SSCAC_LEGACY_MQTT_PASSWORD` | | Login at the broker |
+| `client_id` | `SSCAC_LEGACY_MQTT_CLIENT_ID` | `simple-ac-<EUI>` | MQTT client ID |
+| `topic_eui` | `SSCAC_LEGACY_MQTT_TOPIC_EUI` | `00-00-00-00-00-00-00-00` | AC EUI in the topics |
+| `accept_register` | `SSCAC_LEGACY_MQTT_ACCEPT_REGISTER` | `true` | Add and remove end-points over `register` and `deregister` |
+| `accept_downlink` | `SSCAC_LEGACY_MQTT_ACCEPT_DOWNLINK` | `true` | Queue downlinks over `mioty/<ac>/<ep>/downlink` |

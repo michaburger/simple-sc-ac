@@ -35,6 +35,8 @@ type Listener struct {
 	Mode            string        `toml:"mode"`   // strict, lenient
 	ResponseTimeout time.Duration `toml:"response_timeout"`
 	IdlePing        time.Duration `toml:"idle_ping"`
+	// SessionRetention is how long a lost session is kept for a resume, negative is off.
+	SessionRetention time.Duration `toml:"session_retention"`
 }
 
 // BSSCIOptions are the base station settings of simple-sc.
@@ -80,7 +82,43 @@ type AC struct {
 	Common
 	ResponseTimeout time.Duration `toml:"response_timeout"`
 	IdlePing        time.Duration `toml:"idle_ping"`
-	Admin           Admin         `toml:"admin"`
+	// DedupWindow is how long an uplink of an end-point registered at several Service
+	// Centers waits for the same uplink from the others.
+	DedupWindow time.Duration `toml:"dedup_window"`
+	Admin       Admin         `toml:"admin"`
+	Passport    Passport      `toml:"passport"`
+	Blueprint   Blueprint     `toml:"blueprint"`
+	LegacyMQTT  LegacyMQTT    `toml:"legacy_mqtt"`
+}
+
+// LegacyMQTT is the optional MQTT output in the form of the earlier Fraunhofer
+// Application Center.
+type LegacyMQTT struct {
+	Enabled  bool   `toml:"enabled"`
+	Broker   string `toml:"broker"` // mqtt://host:1883 or tls://host:8883
+	Username string `toml:"username"`
+	Password string `toml:"password"`
+	ClientID string `toml:"client_id"` // empty: simple-ac-<EUI>
+	// TopicEUI is the AC EUI in the topics, 00-00-00-00-00-00-00-00 as the earlier AC.
+	TopicEUI       string `toml:"topic_eui"`
+	AcceptRegister bool   `toml:"accept_register"`
+	AcceptDownlink bool   `toml:"accept_downlink"`
+}
+
+// Blueprint are the payload decoding settings of simple-ac.
+type Blueprint struct {
+	// Engine is the JavaScript file of the blueprint engine. Empty: <data_dir>/blueprint/engine.js
+	// if it exists, otherwise no decoding.
+	Engine string `toml:"engine"`
+}
+
+// Passport are the settings for End-Point Passport imports of simple-ac. Both relax what
+// the specification requires and are meant for test and development.
+type Passport struct {
+	// AllowPlaintextKeys accepts nwkKey and appKey in clear instead of encKeys.
+	AllowPlaintextKeys bool `toml:"allow_plaintext_keys"`
+	// AllowUnsigned accepts a cleartext passport document without signatures.
+	AllowUnsigned bool `toml:"allow_unsigned"`
 }
 
 // DefaultDataDir is /data inside a container (marked by /.dockerenv or the balena
@@ -101,12 +139,12 @@ func DefaultSC() SC {
 	return SC{
 		Common: Common{LogLevel: "info"},
 		BSSCI: BSSCIOptions{
-			Listener:            Listener{Listen: ":16107", Policy: "follow", Mode: "lenient", ResponseTimeout: 5 * time.Second, IdlePing: 10 * time.Second},
+			Listener:            Listener{Listen: ":16107", Policy: "follow", Mode: "lenient", ResponseTimeout: 5 * time.Second, IdlePing: 10 * time.Second, SessionRetention: 48 * time.Hour},
 			UnknownBaseStations: "pending", DedupWindow: 500 * time.Millisecond, StatusInterval: 60 * time.Second,
 		},
 		Admin: Admin{Listen: "127.0.0.1:8107"},
 		SCACI: SCACIOptions{
-			Listener:  Listener{Listen: ":17107", Policy: "follow", Mode: "strict", ResponseTimeout: 5 * time.Second, IdlePing: 10 * time.Second},
+			Listener:  Listener{Listen: ":17107", Policy: "follow", Mode: "strict", ResponseTimeout: 5 * time.Second, IdlePing: 10 * time.Second, SessionRetention: 48 * time.Hour},
 			BufferAge: 24 * time.Hour, BufferMax: 10000,
 		},
 	}
@@ -114,7 +152,8 @@ func DefaultSC() SC {
 
 // DefaultAC returns the defaults of simple-ac.
 func DefaultAC() AC {
-	return AC{Common: Common{LogLevel: "info"}, ResponseTimeout: 5 * time.Second, IdlePing: 10 * time.Second, Admin: Admin{Listen: "127.0.0.1:8108"}}
+	return AC{Common: Common{LogLevel: "info"}, ResponseTimeout: 5 * time.Second, IdlePing: 10 * time.Second, DedupWindow: 500 * time.Millisecond, Admin: Admin{Listen: "127.0.0.1:8108"},
+		LegacyMQTT: LegacyMQTT{Broker: "mqtt://localhost:1883", TopicEUI: "00-00-00-00-00-00-00-00", AcceptRegister: true, AcceptDownlink: true}}
 }
 
 // Load fills cfg (holding the defaults) from the file at path, if path is not empty, and

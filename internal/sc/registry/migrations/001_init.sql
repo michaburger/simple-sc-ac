@@ -45,7 +45,7 @@ CREATE TABLE ep_reception (
     PRIMARY KEY (ep_eui, bs_eui)
 );
 
--- Deduplicated uplinks. Kept for the Application Center (buffer, G-33) and for the
+-- Deduplicated uplinks. Kept for the Application Center (buffer) and for the
 -- admin interface. receptions is a JSON array with one entry per base station.
 CREATE TABLE uplink (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -1,0 +1,63 @@
+# Blueprints and payload decoding
+
+A blueprint describes the payload formats of an end-point type: which bits carry which
+value, in which unit. Blueprints are defined by the mioty Application Layer Specification
+of the [mioty Alliance](https://mioty-alliance.com). With a blueprint, simple-ac decodes
+every uplink of an end-point into named values.
+
+## The blueprint engine
+
+simple-ac decodes with a blueprint engine written in JavaScript, which runs inside
+simple-ac. The engine is a separate file and not part of simple-sc-ac yet. Put it at
+`data/blueprint/engine.js`, or name it in the [configuration](configuration.md#blueprint-payload-decoding).
+simple-ac runs the self-test of the engine at start and refuses an engine that fails it:
+
+```
+blueprint engine loaded  file=data/blueprint/engine.js version=1.0.0 took=14ms
+```
+
+Without an engine, simple-ac still stores blueprints, but does not check them and does not
+decode.
+
+## Add a blueprint
+
+```sh
+curl --data-binary @sensor.json localhost:8108/api/blueprints
+```
+
+simple-ac checks the blueprint and stores it under its `typeEui`. A blueprint with errors
+is refused with the list of `findings`. Warnings are shown but do not stop it. A blueprint
+with the same `typeEui` replaces the old one.
+
+Try it on a payload before you use it:
+
+```sh
+curl -X POST localhost:8108/api/blueprints/70B3D56770000000/decode -d '{"format":0,"payload":"0A 1B"}'
+```
+
+```json
+{ "ok": true, "values": { "chipTemperature": 2587 } }
+```
+
+## Decode the uplinks of an end-point
+
+Give the end-point the `typeEui` of its blueprint, when you add it:
+
+```sh
+curl -X POST localhost:8108/api/endpoints \
+  -d '{"epEui":"02-00-00-00-00-00-00-01","nwkKey":"000102030405060708090A0B0C0D0E0F","blueprint":"70B3D56770000000"}'
+```
+
+or later:
+
+```sh
+curl -X PUT localhost:8108/api/endpoints/02-00-00-00-00-00-00-01/blueprint -d '{"blueprint":"70B3D56770000000"}'
+```
+
+An end-point from an [End-Point Passport](passports.md) with the protocol descriptor
+`mioty.blueprint` brings its blueprint along: simple-ac stores it and uses it, together
+with the calibration values of the passport.
+
+Every uplink of the end-point is then decoded with the format number the uplink carries.
+`GET /api/uplinks` shows the `values`, or a `decodeError` if the payload does not fit the
+blueprint.

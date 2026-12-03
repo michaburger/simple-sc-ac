@@ -62,3 +62,43 @@ func TestEndPointsAndBaseStations(t *testing.T) {
 		t.Fatalf("delete %d", r.StatusCode)
 	}
 }
+
+func TestDeleteBaseStationAndApplicationCenter(t *testing.T) {
+	reg, err := registry.Open(filepath.Join(t.TempDir(), "sc.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reg.Close()
+	srv := httptest.NewServer((&API{Reg: reg}).Handler())
+	defer srv.Close()
+	del := func(path string) int {
+		req, _ := http.NewRequest("DELETE", srv.URL+path, nil)
+		r, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Body.Close()
+		return r.StatusCode
+	}
+	_ = reg.AddBaseStation("02-00-00-00-00-00-0B-01", "enabled", "")
+	if c := del("/api/basestations/02-00-00-00-00-00-0B-01"); c != 204 {
+		t.Fatalf("delete base station %d", c)
+	}
+	if c := del("/api/basestations/02-00-00-00-00-00-0B-01"); c != 404 {
+		t.Fatalf("delete twice %d", c)
+	}
+	_ = reg.AddApplicationCenter("02-00-00-00-00-00-0C-01", "ac", "")
+	if err := reg.PutEndPoint(registry.EndPoint{EUI: "02-00-00-00-00-00-00-05", OwnerAC: "02-00-00-00-00-00-0C-01", Class: "a", NwkKey: "000102030405060708090A0B0C0D0E0F"}); err != nil {
+		t.Fatal(err)
+	}
+	if c := del("/api/applicationcenters/02-00-00-00-00-00-0C-01"); c != 409 {
+		t.Fatalf("AC with end-points: %d", c)
+	}
+	_ = reg.DeleteEndPoint("02-00-00-00-00-00-00-05")
+	if c := del("/api/applicationcenters/02-00-00-00-00-00-0C-01"); c != 204 {
+		t.Fatalf("delete AC %d", c)
+	}
+	if c := del("/api/applicationcenters/02-00-00-00-00-00-0C-01"); c != 404 {
+		t.Fatalf("delete AC twice %d", c)
+	}
+}

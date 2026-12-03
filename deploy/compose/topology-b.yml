@@ -1,0 +1,63 @@
+# Topology B: one simple-sc, two simple-ac, a Mosquitto broker. A network operator with
+# two customers: each Application Center has its own end-points and sees only those.
+# Run from the repository root:  docker compose -f deploy/compose/topology-b.yml up -d
+# See docs/compose.md#topology-b-one-service-center-two-application-centers.
+
+name: simple-sc-ac-b
+
+volumes:
+  sc-data: {}
+  ac1-data: {}
+  ac2-data: {}
+  mqtt-data: {}
+
+x-ac: &ac
+  build:
+    context: ../..
+    dockerfile: deploy/docker/Dockerfile
+    args: { PROGRAM: simple-ac }
+  restart: unless-stopped
+  depends_on: [ sc, mosquitto ]
+
+services:
+  sc:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+      args: { PROGRAM: simple-sc }
+    restart: unless-stopped
+    environment:
+      SSCAC_BSSCI_CERT_HOSTS: sc
+      SSCAC_ADMIN_LISTEN: 0.0.0.0:8107
+    ports:
+      - "16107:16107"            # base stations (BSSCI)
+      - "127.0.0.1:8107:8107"    # REST, only from this machine
+    volumes: [ "sc-data:/data" ]
+
+  ac1:
+    <<: *ac
+    environment:
+      SSCAC_ADMIN_LISTEN: 0.0.0.0:8108
+      SSCAC_LEGACY_MQTT_ENABLED: "true"
+      SSCAC_LEGACY_MQTT_BROKER: mqtt://mosquitto:1883
+      SSCAC_LEGACY_MQTT_TOPIC_EUI: 00-00-00-00-00-00-00-01
+    ports: [ "127.0.0.1:8108:8108" ]
+    volumes: [ "ac1-data:/data" ]
+
+  ac2:
+    <<: *ac
+    environment:
+      SSCAC_ADMIN_LISTEN: 0.0.0.0:8109
+      SSCAC_LEGACY_MQTT_ENABLED: "true"
+      SSCAC_LEGACY_MQTT_BROKER: mqtt://mosquitto:1883
+      SSCAC_LEGACY_MQTT_TOPIC_EUI: 00-00-00-00-00-00-00-02
+    ports: [ "127.0.0.1:8109:8109" ]
+    volumes: [ "ac2-data:/data" ]
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    restart: unless-stopped
+    ports: [ "1883:1883" ]
+    volumes:
+      - "mqtt-data:/mosquitto/data"
+      - "./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro"

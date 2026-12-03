@@ -143,7 +143,7 @@ operations:
       message: {type: "string", spec: "String"}
       time: {type: "integer", bits: 64, spec: "Numeric"}
       uptime: {type: "integer", presence: "optional", spec: "Numeric", note: "width not stated"}
-      baseStations: {type: "array", items: "uldata.baseStation", presence: "optional", spec: "Object[]"}
+      baseStations: {type: "array", items: "baseStation", presence: "optional", spec: "Object[]"}
     complete: {}
 
   reg:

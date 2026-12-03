@@ -72,7 +72,7 @@ func checkRecord(f map[string]any, opt Options) []Finding {
 		bad("nwkKey", "missing, appKey is given unencrypted, so nwkKey has to be as well (clause 3)")
 	}
 	if plain && !has("encKeys") && !opt.AllowPlaintextKeys {
-		bad("nwkKey", "unencrypted key material is for test and development only (clause 5), allow_plaintext_keys is off")
+		bad("nwkKey", "unencrypted key material is for test and development only (clause 5), allow_plaintext_keys in [passport] is off")
 	}
 	for _, k := range []string{"nwkKey", "appKey"} {
 		if s, ok := f[k].(string); ok && strings.Trim(s, "0") == "" {

@@ -1,0 +1,63 @@
+# Topology C: two simple-sc as two networks, one simple-ac on both, a Mosquitto broker.
+# A customer that uses two networks: simple-ac merges what both hear and sends a downlink
+# through the network that heard the end-point last.
+# Run from the repository root:  docker compose -f deploy/compose/topology-c.yml up -d
+# See docs/compose.md#topology-c-two-service-centers-one-application-center.
+
+name: simple-sc-ac-c
+
+volumes:
+  sc1-data: {}
+  sc2-data: {}
+  ac-data: {}
+  mqtt-data: {}
+
+x-sc: &sc
+  build:
+    context: ../..
+    dockerfile: deploy/docker/Dockerfile
+    args: { PROGRAM: simple-sc }
+  restart: unless-stopped
+
+services:
+  sc1:
+    <<: *sc
+    environment:
+      SSCAC_BSSCI_CERT_HOSTS: sc1
+      SSCAC_ADMIN_LISTEN: 0.0.0.0:8107
+    ports:
+      - "16107:16107"            # base stations of network 1
+      - "127.0.0.1:8107:8107"
+    volumes: [ "sc1-data:/data" ]
+
+  sc2:
+    <<: *sc
+    environment:
+      SSCAC_BSSCI_CERT_HOSTS: sc2
+      SSCAC_ADMIN_LISTEN: 0.0.0.0:8117
+    ports:
+      - "16117:16107"            # base stations of network 2
+      - "127.0.0.1:8117:8117"
+    volumes: [ "sc2-data:/data" ]
+
+  ac:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+      args: { PROGRAM: simple-ac }
+    restart: unless-stopped
+    environment:
+      SSCAC_ADMIN_LISTEN: 0.0.0.0:8108
+      SSCAC_LEGACY_MQTT_ENABLED: "true"
+      SSCAC_LEGACY_MQTT_BROKER: mqtt://mosquitto:1883
+    ports: [ "127.0.0.1:8108:8108" ]
+    volumes: [ "ac-data:/data" ]
+    depends_on: [ sc1, sc2, mosquitto ]
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    restart: unless-stopped
+    ports: [ "1883:1883" ]
+    volumes:
+      - "mqtt-data:/mosquitto/data"
+      - "./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro"

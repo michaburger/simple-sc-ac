@@ -40,7 +40,7 @@ func (r *Reader) ReadFile(data []byte, trust *Trust, opt Options) *Document {
 	if _, delivered := root["passports"]; !delivered {
 		if _, clear := root["epTypes"]; clear {
 			if !opt.AllowUnsigned {
-				return fail("", "cleartext document without signatures: a delivered passport file carries one signed record per end-point in passports (clause 6), allow_unsigned_passports is off")
+				return fail("", "cleartext document without signatures: a delivered passport file carries one signed record per end-point in passports (clause 6), allow_unsigned in [passport] is off")
 			}
 			return r.Read(data, opt)
 		}
@@ -77,6 +77,11 @@ func (r *Reader) ReadFile(data []byte, trust *Trust, opt Options) *Document {
 		doc.Records = append(doc.Records, rec)
 	}
 	markDuplicates(doc.Records)
+	for _, rec := range doc.Records {
+		if !rec.OK() {
+			rec.Keys = Keys{} // keys only for records that can be imported
+		}
+	}
 	return doc
 }
 
@@ -134,7 +139,7 @@ func (r *Reader) readSigned(i int, el any, version string, trust *Trust, opt Opt
 		return rec
 	}
 	one := sub.Records[0]
-	rec.Type, rec.Index, rec.EpEUI, rec.Fields = one.Type, one.Index, one.EpEUI, one.Fields
+	rec.Type, rec.Index, rec.EpEUI, rec.Fields, rec.Keys = one.Type, one.Index, one.EpEUI, one.Fields, one.Keys
 	for _, f := range one.Findings {
 		rec.Findings = append(rec.Findings, prefix(f))
 	}

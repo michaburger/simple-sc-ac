@@ -15,6 +15,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/michaburger/simple-sc-ac/internal/ac/blueprint"
+	"github.com/michaburger/simple-sc-ac/internal/ac/passport"
 	"github.com/michaburger/simple-sc-ac/internal/ac/scclient"
 	"github.com/michaburger/simple-sc-ac/internal/ac/store"
 	"github.com/michaburger/simple-sc-ac/internal/common/idt"
@@ -40,6 +42,16 @@ type Config struct {
 	ResponseTimeout time.Duration
 	IdlePing        time.Duration
 	SwVersion       string
+	// Passports reads passport files, nil: no passport import.
+	Passports *passport.Reader
+	// AllowPlaintextKeys and AllowUnsigned relax the passport checks, see config.Passport.
+	AllowPlaintextKeys bool
+	AllowUnsigned      bool
+	// Blueprints decodes payloads, nil: no decoding.
+	Blueprints *blueprint.Engine
+	// DedupWindow is how long an uplink of an end-point registered at several Service
+	// Centers waits for the same uplink from the others. 0: no waiting.
+	DedupWindow time.Duration
 }
 
 // Node is a running Application Center.
@@ -47,12 +59,18 @@ type Node struct {
 	cfg     Config
 	mu      sync.Mutex
 	clients map[string]*scclient.Client
-	runCtx  context.Context // set by Run, used to start Service Centers added later
+	stops   map[string]context.CancelFunc // ends the connection loop of a client
+	runCtx  context.Context               // set by Run, used to start Service Centers added later
+	// importMu makes passport imports one after the other, for the iat rule.
+	importMu sync.Mutex
+	outputs  []Output
+	dedupMu  sync.Mutex
+	pending  map[string]*pendingUplink
 }
 
 // New loads the Service Centers from <data>/sc. A broken bundle is logged and skipped.
 func New(cfg Config) (*Node, error) {
-	n := &Node{cfg: cfg, clients: map[string]*scclient.Client{}}
+	n := &Node{cfg: cfg, clients: map[string]*scclient.Client{}, stops: map[string]context.CancelFunc{}, pending: map[string]*pendingUplink{}}
 	dirs, _ := filepath.Glob(filepath.Join(cfg.DataDir, "sc", "*", BundleFile))
 	for _, f := range dirs {
 		if err := n.load(filepath.Dir(f)); err != nil {
@@ -88,15 +106,63 @@ func (n *Node) Run(ctx context.Context) {
 	n.mu.Lock()
 	n.runCtx = ctx
 	n.mu.Unlock()
-	var wg sync.WaitGroup
 	for _, c := range n.Clients() {
-		wg.Add(1)
-		go func(c *scclient.Client) { defer wg.Done(); c.Run(ctx) }(c)
+		n.start(ctx, c)
 	}
 	if len(n.Clients()) == 0 {
 		n.cfg.Log.Warn("no Service Center configured, add one with: simple-ac sc add <bundle.json>")
 	}
-	wg.Wait()
+	<-ctx.Done()
+}
+
+// start runs the connection loop of a client until ctx ends or the client is removed.
+func (n *Node) start(ctx context.Context, c *scclient.Client) {
+	cctx, cancel := context.WithCancel(ctx)
+	n.mu.Lock()
+	if old := n.stops[c.Name()]; old != nil {
+		old()
+	}
+	n.stops[c.Name()] = cancel
+	n.mu.Unlock()
+	go c.Run(cctx)
+}
+
+// RemoveServiceCenter disconnects from a Service Center and moves its folder, with the
+// key, to <data>/sc-removed. The end-points stay registered there until the Service
+// Center removes them.
+func (n *Node) RemoveServiceCenter(name string) error {
+	n.mu.Lock()
+	c, ok := n.clients[name]
+	stop := n.stops[name]
+	delete(n.clients, name)
+	delete(n.stops, name)
+	n.mu.Unlock()
+	if !ok {
+		return store.ErrNotFound
+	}
+	if stop != nil {
+		stop()
+	}
+	c.Disconnect(context.Background())
+	if err := RemoveFolder(n.cfg.DataDir, name); err != nil {
+		return err
+	}
+	_ = n.cfg.Store.DeleteRegistrations(name)
+	n.cfg.Log.Info("Service Center removed", "sc", name)
+	return nil
+}
+
+// RemoveFolder moves the folder of a Service Center to <data>/sc-removed/<name>-<time>.
+func RemoveFolder(dataDir, name string) error {
+	src := filepath.Join(dataDir, "sc", name)
+	if _, err := os.Stat(filepath.Join(src, BundleFile)); err != nil {
+		return fmt.Errorf("Service Center %q: %w", name, err)
+	}
+	dst := filepath.Join(dataDir, "sc-removed")
+	if err := os.MkdirAll(dst, 0o700); err != nil {
+		return err
+	}
+	return os.Rename(src, filepath.Join(dst, fmt.Sprintf("%s-%d", name, time.Now().Unix())))
 }
 
 // AddServiceCenter imports a bundle (JSON) and connects to the Service Center at once.
@@ -120,13 +186,18 @@ func (n *Node) AddServiceCenter(bundleJSON []byte) (onboard.Bundle, error) {
 	ctx := n.runCtx
 	n.mu.Unlock()
 	if old != nil {
+		n.mu.Lock()
+		if stop := n.stops[b.Name]; stop != nil {
+			stop()
+		}
+		n.mu.Unlock()
 		old.Disconnect(context.Background())
 	}
 	if err := n.load(filepath.Join(n.cfg.DataDir, "sc", b.Name)); err != nil {
 		return b, err
 	}
 	if c, ok := n.Client(b.Name); ok && ctx != nil {
-		go c.Run(ctx)
+		n.start(ctx, c)
 	}
 	return b, nil
 }
@@ -140,6 +211,9 @@ func (n *Node) RequestFor(name string) ([]byte, error) {
 	}
 	return os.ReadFile(file)
 }
+
+// Blueprints returns the blueprint engine, nil if none is configured.
+func (n *Node) Blueprints() *blueprint.Engine { return n.cfg.Blueprints }
 
 // Clients returns the Service Center connections, sorted by name.
 func (n *Node) Clients() []*scclient.Client {
@@ -161,7 +235,19 @@ func (n *Node) Client(name string) (*scclient.Client, bool) {
 	return c, ok
 }
 
+// ErrOneSC refuses a second Service Center for a class b or c end-point.
+var ErrOneSC = errors.New("class b and c end-points are registered at one Service Center only")
+
 func (n *Node) register(ctx context.Context, c *scclient.Client, ep store.EndPoint) error {
+	if ep.Class == "b" || ep.Class == "c" {
+		regs, _ := n.cfg.Store.Registrations(ep.EUI)
+		for _, r := range regs {
+			if r.SC != c.Name() && r.State == "registered" {
+				_ = n.cfg.Store.SetRegistration(ep.EUI, c.Name(), "failed", ErrOneSC.Error()+", it is at "+r.SC)
+				return ErrOneSC
+			}
+		}
+	}
 	err := c.Register(ctx, ep)
 	state, text := "registered", ""
 	if err != nil {
@@ -190,6 +276,9 @@ func (n *Node) Connected(c *scclient.Client) {
 		}
 	}
 	n.cfg.Log.Info("end-points registered", "sc", c.Name(), "registered", ok, "total", len(eps))
+	for _, ep := range eps {
+		n.emitChanged(ep.EUI)
+	}
 }
 
 // AddEndPoint stores an end-point and registers it at every connected Service Center.
@@ -202,6 +291,7 @@ func (n *Node) AddEndPoint(ctx context.Context, ep store.EndPoint) ([]store.Regi
 			n.cfg.Log.Warn("registration failed", "sc", c.Name(), "epEui", ep.EUI, "err", err)
 		}
 	}
+	n.emitChanged(ep.EUI)
 	return n.cfg.Store.Registrations(ep.EUI)
 }
 
@@ -215,7 +305,9 @@ func (n *Node) RemoveEndPoint(ctx context.Context, eui string) error {
 			n.cfg.Log.Warn("deregistration failed", "sc", c.Name(), "epEui", eui, "err", err)
 		}
 	}
-	return n.cfg.Store.DeleteEndPoint(eui)
+	err := n.cfg.Store.DeleteEndPoint(eui)
+	n.emitChanged(eui)
+	return err
 }
 
 func euiText(v any) string {
@@ -247,6 +339,17 @@ func receptions(v any) []map[string]any {
 
 // Uplink handles an uplink from a Service Center.
 func (n *Node) Uplink(sc string, msg map[string]any) {
+	if n.cfg.DedupWindow > 0 && n.multiSC(euiText(msg["epEui"])) {
+		n.collect(sc, msg)
+		return
+	}
+	n.accept(sc, msg)
+}
+
+// accept stores an uplink, decodes it and passes it to the outputs. The same uplink
+// arriving again adds its receptions to the stored one and goes to the outputs as a
+// duplicate.
+func (n *Node) accept(sc string, msg map[string]any) {
 	ep := euiText(msg["epEui"])
 	cnt, _ := schema.AsInt64(msg["packetCnt"])
 	format, _ := schema.AsInt64(msg["format"])
@@ -256,11 +359,13 @@ func (n *Node) Uplink(sc string, msg map[string]any) {
 	if len(recs) > 0 {
 		rx, _ = schema.AsInt64(recs[0]["rxTime"])
 	}
-	if _, err := n.cfg.Store.EndPoint(ep); err != nil {
+	known, err := n.cfg.Store.EndPoint(ep)
+	if err != nil {
 		n.cfg.Log.Warn("uplink of an end-point this AC does not know", "sc", sc, "epEui", ep)
 		return
 	}
-	fresh, err := n.cfg.Store.AddUplink(store.Uplink{SC: sc, EPEui: ep, PacketCnt: cnt, RxNs: rx, Format: format,
+	before, _ := n.cfg.Store.StateOf(ep)
+	id, fresh, err := n.cfg.Store.AddUplinkID(store.Uplink{SC: sc, EPEui: ep, PacketCnt: cnt, RxNs: rx, Format: format,
 		Payload: strings.ToUpper(hex.EncodeToString(data)), Receptions: recs})
 	if err != nil {
 		n.cfg.Log.Error("uplink not stored", "epEui", ep, "err", err)
@@ -268,9 +373,21 @@ func (n *Node) Uplink(sc string, msg map[string]any) {
 	}
 	if !fresh {
 		n.cfg.Log.Info("uplink already received", "sc", sc, "epEui", ep, "packetCnt", cnt)
+		if err := n.cfg.Store.AddReceptions(ep, cnt, recs); err != nil {
+			n.cfg.Log.Warn("receptions not added", "epEui", ep, "err", err)
+		}
+		n.emitUplink(UplinkEvent{SC: sc, EndPoint: known, Msg: msg, Duplicate: true})
 		return
 	}
 	n.cfg.Log.Info("uplink", "sc", sc, "epEui", ep, "packetCnt", cnt, "bytes", len(data), "baseStations", len(recs))
+	if before.Status != "attached" {
+		n.emitChanged(ep) // an uplink means attached
+	}
+	if open, _ := msg["dlOpen"].(bool); open {
+		go n.release(sc, ep) // not on the connection goroutine, which reads the answer
+	}
+	bp, d := n.decode(id, known, format, data)
+	n.emitUplink(UplinkEvent{SC: sc, EndPoint: known, Msg: msg, Blueprint: bp, Decoded: d})
 }
 
 // EndPointStatus handles an end-point status from a Service Center.
@@ -283,4 +400,5 @@ func (n *Node) EndPointStatus(sc string, msg map[string]any) {
 	}
 	_ = n.cfg.Store.SetStatus(ep, status, sc, bs)
 	n.cfg.Log.Info("end-point status", "sc", sc, "epEui", ep, "status", status)
+	n.emitChanged(ep)
 }

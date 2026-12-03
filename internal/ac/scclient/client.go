@@ -1,14 +1,16 @@
 // Package scclient is the connection of simple-ac to one Service Center over SCACI. It
 // connects with the certificate from the enrollment bundle, checks the pinned SC EUI,
-// reconnects after a loss, and passes uplinks and end-point status to the AC.
+// reconnects after a loss, passes uplinks, end-point status and downlink results to the
+// AC, and queues and revokes downlinks. After a connection loss it resumes the session.
 package scclient
 
 import (
+	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -21,6 +23,7 @@ import (
 	"github.com/michaburger/simple-sc-ac/internal/common/onboard"
 	"github.com/michaburger/simple-sc-ac/internal/proto/engine"
 	"github.com/michaburger/simple-sc-ac/internal/proto/schema"
+	"github.com/michaburger/simple-sc-ac/internal/proto/session"
 	"github.com/michaburger/simple-sc-ac/internal/proto/trace"
 	"github.com/michaburger/simple-sc-ac/internal/proto/version"
 )
@@ -32,6 +35,8 @@ const Interface = "scaci"
 type Handler interface {
 	Uplink(sc string, msg map[string]any)
 	EndPointStatus(sc string, msg map[string]any)
+	// Downlink gets dlDataRes, dlRxAck, dlRxStat and dlRxStcs.
+	Downlink(sc, command string, msg map[string]any)
 	Connected(c *Client)
 }
 
@@ -61,6 +66,9 @@ type Client struct {
 	sch     *schema.Schema
 	version string
 	lastErr string
+	resumed bool
+	prev    *session.State // the last session, for a resume
+	ended   bool           // the session ended with a discon without snRetain
 }
 
 // New prepares a client. It does not connect yet.
@@ -105,6 +113,7 @@ type Info struct {
 	SCEui     string `json:"scEui"`
 	Connected bool   `json:"connected"`
 	Version   string `json:"version,omitempty"`
+	Resumed   bool   `json:"resumed,omitempty"`
 	LastError string `json:"lastError,omitempty"`
 }
 
@@ -113,7 +122,7 @@ func (c *Client) Info() Info {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return Info{Name: c.cfg.Bundle.Name, Address: c.cfg.Bundle.Address, SCEui: c.cfg.Bundle.SCEui,
-		Connected: c.eng != nil, Version: c.version, LastError: c.lastErr}
+		Connected: c.eng != nil, Version: c.version, Resumed: c.resumed, LastError: c.lastErr}
 }
 
 // Run keeps the connection up until ctx ends, with a backoff between attempts.
@@ -178,13 +187,20 @@ func (c *Client) session(ctx context.Context, v version.Version) error {
 	runErr := make(chan error, 1)
 	go func() { runErr <- eng.Run(runCtx, conn) }()
 
-	uuid := make([]byte, 16)
-	_, _ = rand.Read(uuid)
-	con := sch.Fit(sch.Operations["con"], schema.Init, map[string]any{
-		"version": v.String(), "acEui": uint64(c.cfg.ACEui), "snAcUuid": uuid,
-		"vendor": "simple-sc-ac", "model": "simple-ac", "name": c.cfg.Name, "swVersion": c.cfg.SwVersion,
-	})
+	c.mu.Lock()
+	prev := c.prev
+	c.prev, c.ended = nil, false
+	c.mu.Unlock()
+	if prev != nil && prev.Version != v.String() {
+		prev = nil
+	}
+	values, uuid := session.ConnectFields(prev, "snAcUuid", "snAcOpId", "snScOpId")
+	values["version"], values["acEui"] = v.String(), uint64(c.cfg.ACEui)
+	values["vendor"], values["model"], values["name"], values["swVersion"] = "simple-sc-ac", "simple-ac", c.cfg.Name, c.cfg.SwVersion
+	con := sch.Fit(sch.Operations["con"], schema.Init, values)
 	pin, _ := idt.ParseEUI64(c.cfg.Bundle.SCEui)
+	var resumed bool
+	var scUuid []byte
 	_, err = eng.CallCheck(ctx, "con", con, func(rsp map[string]any) *engine.OpError {
 		if u, _ := schema.AsUint64(rsp["scEui"]); idt.EUI64(u) != pin {
 			return engine.Errorf(engine.EPERM, "Service Center EUI %s, expected %s", idt.EUI64(u), pin)
@@ -194,23 +210,41 @@ func (c *Client) session(ctx context.Context, v version.Version) error {
 				return engine.Errorf(engine.EPROTONOSUPPORT, "version %s not supported", ans)
 			}
 		}
+		scUuid, _ = schema.AsBytes(rsp["snScUuid"])
+		resumed, _ = rsp["snResume"].(bool)
+		if resumed && (prev == nil || !bytes.Equal(scUuid, prev.PeerUUID)) {
+			return engine.Errorf(engine.EPERM, "Session resume attempt with mismatching session UUID")
+		}
 		return nil
 	})
+	if err == nil && resumed {
+		err = eng.ContinueIDs(prev.NextOwn)
+	}
 	if err != nil {
 		eng.Close()
 		<-runErr
+		var oe *engine.OpError
+		if !errors.As(err, &oe) { // the connection failed, try the resume again next time
+			c.mu.Lock()
+			c.prev = prev
+			c.mu.Unlock()
+		}
 		return err
 	}
 	c.mu.Lock()
-	c.eng, c.sch, c.version, c.lastErr = eng, sch, v.String(), ""
+	c.eng, c.sch, c.version, c.lastErr, c.resumed = eng, sch, v.String(), "", resumed
 	c.mu.Unlock()
-	c.cfg.Log.Info("connected to Service Center", "sc", c.Name(), "address", c.cfg.Bundle.Address, "version", v.String())
+	c.cfg.Log.Info("connected to Service Center", "sc", c.Name(), "address", c.cfg.Bundle.Address, "version", v.String(), "resumed", resumed)
 	if c.cfg.Handler != nil {
 		go c.cfg.Handler.Connected(c)
 	}
 	err = <-runErr
+	next, last, seen := eng.IDs()
 	c.mu.Lock()
 	c.eng = nil
+	if !c.ended {
+		c.prev = &session.State{OwnUUID: uuid, PeerUUID: scUuid, Version: v.String(), NextOwn: next, LastPeer: last, PeerSeen: seen}
+	}
 	c.mu.Unlock()
 	c.cfg.Log.Warn("disconnected from Service Center", "sc", c.Name(), "err", err)
 	return nil
@@ -228,9 +262,18 @@ func (c *Client) handle(_ context.Context, op *schema.Operation, msg map[string]
 			c.cfg.Handler.EndPointStatus(c.Name(), msg)
 		}
 		return map[string]any{}, nil
-	case "discon":
-		go func() { time.Sleep(100 * time.Millisecond); c.close() }()
+	case "dlDataRes", "dlRxAck", "dlRxStat", "dlRxStcs":
+		if c.cfg.Handler != nil {
+			c.cfg.Handler.Downlink(c.Name(), op.Command, msg)
+		}
 		return map[string]any{}, nil
+	case "discon":
+		retain, _ := msg["snRetain"].(bool)
+		c.mu.Lock()
+		c.ended = !retain
+		c.mu.Unlock()
+		go func() { time.Sleep(100 * time.Millisecond); c.close() }()
+		return map[string]any{"snRetain": retain}, nil
 	}
 	return nil, engine.Errorf(engine.EOPNOTSUPP, "%s not supported by simple-ac yet", op.Command)
 }
@@ -261,8 +304,16 @@ func (c *Client) call(ctx context.Context, command string, values map[string]any
 	return e.Call(ctx, command, sch.Fit(op, schema.Init, values))
 }
 
-// Register sends the registration of an end-point.
+// Register sends the registration of an end-point. The short address goes along only
+// with preAttach, further fields such as profile or syncUphold where the end-point has
+// them.
 func (c *Client) Register(ctx context.Context, ep store.EndPoint) error {
+	_, err := c.call(ctx, "reg", RegValues(ep))
+	return err
+}
+
+// RegValues returns the fields of SCACI reg for an end-point.
+func RegValues(ep store.EndPoint) map[string]any {
 	key, _ := hex.DecodeString(ep.NwkKey)
 	e, _ := idt.ParseEUI64(ep.EUI)
 	values := map[string]any{
@@ -271,11 +322,21 @@ func (c *Client) Register(ctx context.Context, ep store.EndPoint) error {
 		"dualChan": ep.DualChan, "repetition": ep.Repetition, "wideCarrOff": ep.WideCarrOff, "longBlkDist": ep.LongBlkDist,
 		"syncBurst": false,
 	}
-	if ep.ShAddr != nil {
+	if ep.ShAddr != nil && ep.PreAttach {
 		values["shAddr"] = uint64(*ep.ShAddr)
 	}
-	_, err := c.call(ctx, "reg", values)
-	return err
+	if ep.Profile != "" {
+		values["profile"] = ep.Profile
+	}
+	for k, v := range ep.RegExtra {
+		if n, ok := v.(json.Number); ok {
+			if i, err := n.Int64(); err == nil {
+				v = i
+			}
+		}
+		values[k] = v
+	}
+	return values
 }
 
 // Deregister removes an end-point at the SC.
@@ -288,13 +349,33 @@ func (c *Client) Deregister(ctx context.Context, eui string) error {
 	return err
 }
 
+// QueueDownlink sends dlDataQue with the given fields.
+func (c *Client) QueueDownlink(ctx context.Context, values map[string]any) error {
+	_, err := c.call(ctx, "dlDataQue", values)
+	return err
+}
+
+// RevokeDownlink sends dlDataRev.
+func (c *Client) RevokeDownlink(ctx context.Context, eui string, queID int64) error {
+	e, err := idt.ParseEUI64(eui)
+	if err != nil {
+		return err
+	}
+	_, err = c.call(ctx, "dlDataRev", map[string]any{"epEui": uint64(e), "queId": uint64(queID)})
+	return err
+}
+
 // Status asks the SC for its status.
 func (c *Client) Status(ctx context.Context) (map[string]any, error) {
 	return c.call(ctx, "status", map[string]any{})
 }
 
-// Disconnect ends the session gracefully.
+// Disconnect ends the session gracefully. The Service Center does not keep it for a
+// resume.
 func (c *Client) Disconnect(ctx context.Context) {
+	c.mu.Lock()
+	c.ended = true
+	c.mu.Unlock()
 	_, _ = c.call(ctx, "discon", map[string]any{})
 	c.close()
 }

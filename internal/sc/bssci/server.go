@@ -1,13 +1,12 @@
 // Package bssci is the base station side of simple-sc: it accepts TLS connections from
 // base stations, negotiates the BSSCI version, checks the base station, and handles
-// attach, detach and uplinks. Message definitions come from the loaded schema files, the
-// version of each session selects the schema.
+// attach, detach, uplinks and downlinks. Message definitions come from the loaded schema
+// files, the version of each session selects the schema.
 package bssci
 
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -24,6 +23,7 @@ import (
 	"github.com/michaburger/simple-sc-ac/internal/proto/engine"
 	"github.com/michaburger/simple-sc-ac/internal/proto/framing"
 	"github.com/michaburger/simple-sc-ac/internal/proto/schema"
+	"github.com/michaburger/simple-sc-ac/internal/proto/session"
 	"github.com/michaburger/simple-sc-ac/internal/proto/trace"
 	"github.com/michaburger/simple-sc-ac/internal/proto/version"
 	"github.com/michaburger/simple-sc-ac/internal/sc/registry"
@@ -37,6 +37,9 @@ type Events interface {
 	Uplink(u registry.Uplink)
 	Attached(ep registry.EndPoint, a AttachInfo)
 	Detached(epEui string, d DetachInfo)
+	DownlinkResult(d registry.Downlink)
+	// DownlinkRx passes dlRxAck, dlRxStat and dlRxStcs of a base station on.
+	DownlinkRx(command, bsEui string, ep registry.EndPoint, msg map[string]any)
 }
 
 // AttachInfo describes an accepted over-the-air attach.
@@ -74,8 +77,11 @@ type Config struct {
 	IdlePing        time.Duration
 	StatusInterval  time.Duration
 	DedupWindow     time.Duration
-	Name            string
-	SwVersion       string
+	// SessionRetention is how long the state of a lost session is kept for a resume,
+	// default 48 hours. A negative value turns resume off.
+	SessionRetention time.Duration
+	Name             string
+	SwVersion        string
 }
 
 // Server accepts base stations.
@@ -88,6 +94,7 @@ type Server struct {
 	mu       sync.Mutex
 	sessions map[string]*Session // by bsEui text
 	attaches map[string]attachClaim
+	retained session.Retained
 }
 
 type attachClaim struct {
@@ -118,7 +125,11 @@ func New(cfg Config) (*Server, error) {
 	if cfg.DedupWindow == 0 {
 		cfg.DedupWindow = 500 * time.Millisecond
 	}
+	if cfg.SessionRetention == 0 {
+		cfg.SessionRetention = 48 * time.Hour
+	}
 	s := &Server{cfg: cfg, versions: vs, mem: version.NewMemory(), sessions: map[string]*Session{}, attaches: map[string]attachClaim{}}
+	s.retained.Retention = cfg.SessionRetention
 	s.dedup = newDedup(cfg.DedupWindow, s.storeUplink)
 	return s, nil
 }
@@ -154,6 +165,10 @@ type Session struct {
 	mu      sync.Mutex
 	pending map[int64]pendingAttach // attach opId -> data, committed on attCmp
 	log     *slog.Logger
+
+	bsUuid, scUuid []byte
+	resume         *session.State // the previous session, when this one resumes it
+	ended          bool           // the base station disconnected without snRetain
 }
 
 type pendingAttach struct {
@@ -230,7 +245,13 @@ func (s *Server) handle(ctx context.Context, raw net.Conn) {
 	// The decision about the connect is taken before the engine starts, the handler only
 	// answers it.
 	conErr := s.checkConnect(sess, con, fingerprint, perr)
+	sess.bsUuid, _ = schema.AsBytes(con["snBsUuid"])
+	sess.scUuid = session.NewUUID()
 	if conErr == nil {
+		if st, ok := s.retained.Take(bsEui, session.Request{PeerUUID: sess.bsUuid, Version: sess.Version,
+			PeerOpID: optInt(con["snBsOpId"]), KnownOwnOpID: optInt(con["snScOpId"])}); ok {
+			sess.resume, sess.scUuid = &st, st.OwnUUID
+		}
 		sess.Bidi, _ = con["bidi"].(bool)
 		sess.Class, _ = con["bsClass"].(string)
 		if sess.Class == "" { // BSSCI 1.0 has no class
@@ -333,9 +354,33 @@ func (s *Server) drop(sess *Session) {
 		delete(s.sessions, sess.BSEui)
 		s.mu.Unlock()
 		_ = s.cfg.Registry.Disconnected(sess.BSEui)
+		s.retain(sess)
 		return
 	}
 	s.mu.Unlock()
+}
+
+// retain keeps the state of a session that was up, for a resume.
+func (s *Server) retain(sess *Session) {
+	select {
+	case <-sess.ready:
+	default:
+		return
+	}
+	if sess.ended || len(sess.bsUuid) == 0 {
+		s.retained.Forget(sess.BSEui)
+		return
+	}
+	next, last, seen := sess.eng.IDs()
+	s.retained.Keep(sess.BSEui, session.State{OwnUUID: sess.scUuid, PeerUUID: sess.bsUuid, Version: sess.Version,
+		NextOwn: next, LastPeer: last, PeerSeen: seen})
+}
+
+func optInt(v any) *int64 {
+	if i, ok := schema.AsInt64(v); ok {
+		return &i
+	}
+	return nil
 }
 
 // Sessions returns the connected base stations.
@@ -349,21 +394,13 @@ func (s *Server) Sessions() []*Session {
 	return out
 }
 
-func randomUUID() []byte {
-	b := make([]byte, 16)
-	_, _ = rand.Read(b)
-	b[6] = b[6]&0x0f | 0x40
-	b[8] = b[8]&0x3f | 0x80
-	return b
-}
-
 func (sess *Session) handle(ctx context.Context, op *schema.Operation, msg map[string]any, conErr *engine.OpError) (map[string]any, *engine.OpError) {
 	if op.Command == "con" {
 		if conErr != nil {
 			return nil, conErr
 		}
 		return sess.sch.Fit(op, schema.Response, map[string]any{
-			"version": sess.Version, "scEui": uint64(sess.srv.cfg.SCEui), "snResume": false, "snScUuid": randomUUID(),
+			"version": sess.Version, "scEui": uint64(sess.srv.cfg.SCEui), "snResume": sess.resume != nil, "snScUuid": sess.scUuid,
 			"name": sess.srv.cfg.Name, "vendor": "simple-sc-ac", "model": "simple-sc", "swVersion": sess.srv.cfg.SwVersion,
 		}), nil
 	}
@@ -380,9 +417,17 @@ func (sess *Session) handle(ctx context.Context, op *schema.Operation, msg map[s
 	case "ulData":
 		return sess.onUplink(msg)
 	case "discon":
-		return sess.sch.Fit(op, schema.Response, map[string]any{}), nil
-	case "dlDataRes", "dlRxStat":
-		sess.log.Info("received, downlink handling is not implemented yet", "command", op.Command)
+		retain, _ := msg["snRetain"].(bool)
+		sess.ended = !retain
+		return sess.sch.Fit(op, schema.Response, map[string]any{"snRetain": retain}), nil
+	case "dlDataRes":
+		return sess.onDownlinkResult(msg)
+	case "dlRxAck", "dlRxStat", "dlRxStcs":
+		return sess.onDownlinkRx(op.Command, msg)
+	case "dlRxStatRes", "dlRxStcsRes":
+		res, _ := msg["result"].(string)
+		eui, _ := euiText(msg["epEui"])
+		sess.log.Info("query result", "command", op.Command, "epEui", eui, "result", res)
 		return map[string]any{}, nil
 	}
 	return nil, engine.Errorf(engine.EOPNOTSUPP, "%s not supported by simple-sc yet", op.Command)
@@ -392,6 +437,11 @@ func (sess *Session) complete(op *schema.Operation, opID int64, msg map[string]a
 	switch op.Command {
 	case "con":
 		if err == nil && msg != nil && msg["command"] == "conCmp" {
+			if sess.resume != nil {
+				if err := sess.eng.ContinueIDs(sess.resume.NextOwn); err != nil {
+					sess.log.Warn("session resume", "err", err)
+				}
+			}
 			sess.once.Do(func() { close(sess.ready) })
 		} else {
 			sess.eng.Close()
@@ -412,9 +462,14 @@ func (sess *Session) complete(op *schema.Operation, opID int64, msg map[string]a
 // established runs after conCmp: registry update, state sync, status polling.
 func (s *Server) established(ctx context.Context, sess *Session) {
 	_ = s.cfg.Registry.Connected(registry.BaseStation{EUI: sess.BSEui, Version: sess.Version, Class: sess.Class, Bidi: sess.Bidi})
-	sess.log.Info("base station connected", "state", sess.State, "class", sess.Class)
-	if sess.State == "enabled" {
-		s.syncEndPoints(ctx, sess)
+	if sess.resume != nil {
+		sess.log.Info("base station connected, session resumed", "state", sess.State, "class", sess.Class)
+	} else {
+		sess.log.Info("base station connected", "state", sess.State, "class", sess.Class)
+		s.expireQueued(sess) // a new session: the base station dropped its downlink queue
+		if sess.State == "enabled" {
+			s.syncEndPoints(ctx, sess)
+		}
 	}
 	if s.cfg.StatusInterval > 0 {
 		go s.pollStatus(ctx, sess)

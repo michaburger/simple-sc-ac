@@ -137,7 +137,7 @@ func serve(cfg config.SC, env *app.Env, caDir string) error {
 		ac, err = scaci.New(scaci.Config{
 			SCEui: env.EUI, Schemas: env.Schemas, Registry: reg, Log: log.With("iface", "scaci"), Trace: sink, TLS: tlsCfg,
 			Policy: policy, Mode: mode, ResponseTimeout: cfg.SCACI.ResponseTimeout, IdlePing: cfg.SCACI.IdlePing,
-			BufferAge: cfg.SCACI.BufferAge, BufferMax: cfg.SCACI.BufferMax, Name: "simple-sc", SwVersion: buildinfo.Version,
+			BufferAge: cfg.SCACI.BufferAge, BufferMax: cfg.SCACI.BufferMax, SessionRetention: cfg.SCACI.SessionRetention, Name: "simple-sc", SwVersion: buildinfo.Version,
 		})
 		if err != nil {
 			return err
@@ -159,7 +159,7 @@ func serve(cfg config.SC, env *app.Env, caDir string) error {
 		bs, err = bssci.New(bssci.Config{
 			SCEui: env.EUI, Schemas: env.Schemas, Registry: reg, Log: log.With("iface", "bssci"), Trace: sink, TLS: tlsCfg,
 			Policy: policy, Mode: mode, Unknown: cfg.BSSCI.UnknownBaseStations, ResponseTimeout: cfg.BSSCI.ResponseTimeout,
-			IdlePing: cfg.BSSCI.IdlePing, StatusInterval: cfg.BSSCI.StatusInterval, DedupWindow: cfg.BSSCI.DedupWindow,
+			IdlePing: cfg.BSSCI.IdlePing, SessionRetention: cfg.BSSCI.SessionRetention, StatusInterval: cfg.BSSCI.StatusInterval, DedupWindow: cfg.BSSCI.DedupWindow,
 			Name: "simple-sc", SwVersion: buildinfo.Version, Events: events(ac),
 		})
 		if err != nil {

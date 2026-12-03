@@ -8,7 +8,6 @@ package scaci
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/tls"
 	"encoding/hex"
 	"errors"
@@ -25,6 +24,7 @@ import (
 	"github.com/michaburger/simple-sc-ac/internal/proto/engine"
 	"github.com/michaburger/simple-sc-ac/internal/proto/framing"
 	"github.com/michaburger/simple-sc-ac/internal/proto/schema"
+	psession "github.com/michaburger/simple-sc-ac/internal/proto/session"
 	"github.com/michaburger/simple-sc-ac/internal/proto/trace"
 	"github.com/michaburger/simple-sc-ac/internal/proto/version"
 	"github.com/michaburger/simple-sc-ac/internal/sc/bssci"
@@ -49,8 +49,11 @@ type Config struct {
 	IdlePing        time.Duration
 	BufferAge       time.Duration // uplinks for an offline AC are kept this long
 	BufferMax       int           // and at most this many per AC
-	Name, SwVersion string
-	started         time.Time
+	// SessionRetention is how long the state of a lost session is kept for a resume,
+	// default 48 hours. A negative value turns resume off.
+	SessionRetention time.Duration
+	Name, SwVersion  string
+	started          time.Time
 }
 
 // Server accepts Application Centers. It implements bssci.Events.
@@ -60,6 +63,7 @@ type Server struct {
 	mem      *version.Memory
 	mu       sync.Mutex
 	sessions map[string]*session
+	retained psession.Retained
 }
 
 // New checks the configuration. At least one SCACI schema file has to be loaded.
@@ -87,8 +91,13 @@ func New(cfg Config) (*Server, error) {
 	if cfg.BufferMax == 0 {
 		cfg.BufferMax = 10000
 	}
+	if cfg.SessionRetention == 0 {
+		cfg.SessionRetention = 48 * time.Hour
+	}
 	cfg.started = time.Now()
-	return &Server{cfg: cfg, versions: vs, mem: version.NewMemory(), sessions: map[string]*session{}}, nil
+	s := &Server{cfg: cfg, versions: vs, mem: version.NewMemory(), sessions: map[string]*session{}}
+	s.retained.Retention = cfg.SessionRetention
+	return s, nil
 }
 
 // SetBSSCI connects the base station side after both servers exist.
@@ -104,6 +113,10 @@ type session struct {
 	once    sync.Once
 	queue   chan func()
 	log     *slog.Logger
+
+	acUuid, scUuid []byte
+	resume         *psession.State // the previous session, when this one resumes it
+	ended          bool            // the AC disconnected without snRetain
 }
 
 type replay struct {
@@ -181,6 +194,14 @@ func (s *Server) handle(ctx context.Context, conn net.Conn) {
 	sess := &session{srv: s, ACEui: acEui, Version: sch.Version, sch: sch, ready: make(chan struct{}),
 		queue: make(chan func(), 256), log: log.With("version", sch.Version)}
 	conErr := s.checkConnect(sess, con, fingerprint, perr)
+	sess.acUuid, _ = schema.AsBytes(con["snAcUuid"])
+	sess.scUuid = psession.NewUUID()
+	if conErr == nil {
+		if st, ok := s.retained.Take(acEui, psession.Request{PeerUUID: sess.acUuid, Version: sess.Version,
+			PeerOpID: optInt(con["snAcOpId"]), KnownOwnOpID: optInt(con["snScOpId"])}); ok {
+			sess.resume, sess.scUuid = &st, st.OwnUUID
+		}
+	}
 	eng, err := engine.New(engine.Config{
 		Schema: sch, Side: engine.Acceptor, Mode: s.cfg.Mode, Trace: s.cfg.Trace, ConnName: "scaci/" + acEui,
 		ResponseTimeout: s.cfg.ResponseTimeout, IdlePing: s.cfg.IdlePing,
@@ -252,9 +273,33 @@ func (s *Server) drop(sess *session) {
 		delete(s.sessions, sess.ACEui)
 		s.mu.Unlock()
 		_ = s.cfg.Registry.ACConnected(sess.ACEui, "", false)
+		s.retain(sess)
 		return
 	}
 	s.mu.Unlock()
+}
+
+// retain keeps the state of a session that was up, for a resume.
+func (s *Server) retain(sess *session) {
+	select {
+	case <-sess.ready:
+	default:
+		return
+	}
+	if sess.ended || len(sess.acUuid) == 0 {
+		s.retained.Forget(sess.ACEui)
+		return
+	}
+	next, last, seen := sess.eng.IDs()
+	s.retained.Keep(sess.ACEui, psession.State{OwnUUID: sess.scUuid, PeerUUID: sess.acUuid, Version: sess.Version,
+		NextOwn: next, LastPeer: last, PeerSeen: seen})
+}
+
+func optInt(v any) *int64 {
+	if i, ok := schema.AsInt64(v); ok {
+		return &i
+	}
+	return nil
 }
 
 func (s *Server) session(acEui string) *session {
@@ -281,14 +326,6 @@ func (s *Server) CloseSession(acEui string) {
 	}
 }
 
-func uuid() []byte {
-	b := make([]byte, 16)
-	_, _ = rand.Read(b)
-	b[6] = b[6]&0x0f | 0x40
-	b[8] = b[8]&0x3f | 0x80
-	return b
-}
-
 func (sess *session) handle(op *schema.Operation, msg map[string]any, conErr *engine.OpError) (map[string]any, *engine.OpError) {
 	s := sess.srv
 	if op.Command == "con" {
@@ -296,7 +333,7 @@ func (sess *session) handle(op *schema.Operation, msg map[string]any, conErr *en
 			return nil, conErr
 		}
 		return sess.sch.Fit(op, schema.Response, map[string]any{
-			"version": sess.Version, "scEui": uint64(s.cfg.SCEui), "snResume": false, "snScUuid": uuid(),
+			"version": sess.Version, "scEui": uint64(s.cfg.SCEui), "snResume": sess.resume != nil, "snScUuid": sess.scUuid,
 			"name": s.cfg.Name, "vendor": "simple-sc-ac", "model": "simple-sc", "swVersion": s.cfg.SwVersion,
 		}), nil
 	}
@@ -312,8 +349,16 @@ func (sess *session) handle(op *schema.Operation, msg map[string]any, conErr *en
 		return sess.onDeregister(msg)
 	case "status":
 		return sess.onStatus(op)
+	case "dlDataQue":
+		return sess.onDownlinkQueue(msg)
+	case "dlDataRev":
+		return sess.onDownlinkRevoke(msg)
+	case "ulDataTx":
+		return nil, engine.Errorf(engine.EOPNOTSUPP, "UL TX not supported")
 	case "discon":
-		return sess.sch.Fit(op, schema.Response, map[string]any{}), nil
+		retain, _ := msg["snRetain"].(bool)
+		sess.ended = !retain
+		return sess.sch.Fit(op, schema.Response, map[string]any{"snRetain": retain}), nil
 	}
 	return nil, engine.Errorf(engine.EOPNOTSUPP, "%s not supported by simple-sc yet", op.Command)
 }
@@ -322,6 +367,11 @@ func (sess *session) complete(op *schema.Operation, _ int64, msg map[string]any,
 	switch op.Command {
 	case "con":
 		if err == nil && msg != nil && msg["command"] == "conCmp" {
+			if sess.resume != nil {
+				if err := sess.eng.ContinueIDs(sess.resume.NextOwn); err != nil {
+					sess.log.Warn("session resume", "err", err)
+				}
+			}
 			sess.once.Do(func() { close(sess.ready) })
 		} else {
 			sess.eng.Close()
@@ -334,7 +384,11 @@ func (sess *session) complete(op *schema.Operation, _ int64, msg map[string]any,
 // established runs after conCmp: registry, delivery worker, buffered uplinks.
 func (s *Server) established(ctx context.Context, sess *session) {
 	_ = s.cfg.Registry.ACConnected(sess.ACEui, sess.Version, true)
-	sess.log.Info("Application Center connected")
+	if sess.resume != nil {
+		sess.log.Info("Application Center connected, session resumed")
+	} else {
+		sess.log.Info("Application Center connected")
+	}
 	go func() { // one worker per session keeps the order of uplinks and status
 		for {
 			select {
@@ -387,6 +441,11 @@ func (sess *session) onRegister(msg map[string]any) (map[string]any, *engine.OpE
 		v := int(sh)
 		e.ShAddr = &v
 	}
+	if old, err := s.cfg.Registry.EndPoint(eui); err == nil && sameRegistration(old, e) {
+		// e.g. after a reconnect of the AC: the attachment and the counters stay
+		sess.log.Debug("end-point registration unchanged", "epEui", eui)
+		return map[string]any{}, nil
+	}
 	if err := s.cfg.Registry.PutEndPoint(e); err != nil {
 		return nil, engine.Errorf(engine.EINVAL, "%v", err)
 	}
@@ -396,6 +455,15 @@ func (sess *session) onRegister(msg map[string]any) (map[string]any, *engine.OpE
 		s.cfg.BSSCI.PropagateEndPoint(eui)
 	}
 	return map[string]any{}, nil
+}
+
+// sameRegistration reports whether a registration repeats the stored one. The counters
+// are not compared, the SC knows newer ones than the AC. Nor is the short address of an
+// end-point that attaches itself: the SC assigned that one.
+func sameRegistration(old, e registry.EndPoint) bool {
+	sameSh := !e.PreAttach || (old.ShAddr != nil && e.ShAddr != nil && *old.ShAddr == *e.ShAddr)
+	return old.OwnerAC == e.OwnerAC && strings.EqualFold(old.NwkKey, e.NwkKey) && old.Class == e.Class && old.PreAttach == e.PreAttach && sameSh &&
+		old.DualChan == e.DualChan && old.Repetition == e.Repetition && old.WideCarrOff == e.WideCarrOff && old.LongBlkDist == e.LongBlkDist
 }
 
 func (sess *session) onDeregister(msg map[string]any) (map[string]any, *engine.OpError) {
@@ -505,8 +573,15 @@ func (s *Server) Uplink(u registry.Uplink) {
 }
 
 func (s *Server) sendStatus(ownerAC string, fields func(sess *session) map[string]any) {
+	s.send(ownerAC, "epStat", fields)
+}
+
+// send passes an operation to the AC through its delivery worker, in order with uplinks.
+// Nothing is kept for an AC that is not connected.
+func (s *Server) send(ownerAC, command string, fields func(sess *session) map[string]any) {
 	sess := s.session(ownerAC)
 	if sess == nil {
+		s.cfg.Log.Info("Application Center not connected, dropped", "command", command, "acEui", ownerAC)
 		return
 	}
 	select {
@@ -514,14 +589,18 @@ func (s *Server) sendStatus(ownerAC string, fields func(sess *session) map[strin
 	default:
 		return
 	}
+	if _, ok := sess.sch.Operations[command]; !ok {
+		return
+	}
 	f := fields(sess)
 	select {
 	case sess.queue <- func() {
-		if _, err := sess.eng.Call(context.Background(), "epStat", f); err != nil {
-			sess.log.Warn("end-point status not delivered", "err", err)
+		if _, err := sess.eng.Call(context.Background(), command, f); err != nil {
+			sess.log.Warn("not delivered", "command", command, "err", err)
 		}
 	}:
 	default:
+		sess.log.Warn("delivery queue full, dropped", "command", command)
 	}
 }
 
