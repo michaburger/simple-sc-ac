@@ -99,7 +99,9 @@ Set with `SSCAC_BSSCI_UNKNOWN_BASE_STATIONS`:
 ## BSSCI version
 
 The base station asks for a version when it connects. simple-sc speaks 1.0 and 1.1 and
-uses the one the base station asks for. On 1.0 there are no class B and C features. See
+uses the one the base station asks for. 1.0 is the supported version. 1.1 is experimental:
+it works with `sim-bs` but has not been tested with real base stations. On 1.0 there are no
+class B and C features. See
 `SSCAC_BSSCI_POLICY` in the [configuration](configuration.md).
 
 ## When the connection is lost

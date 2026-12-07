@@ -15,8 +15,9 @@ End-point ~~radio~~> Base station ──BSSCI──> simple-sc ──SCACI──
 
 ## What works today
 
-- simple-sc accepts base stations over BSSCI 1.0 and 1.1, with TLS and client
-  certificates.
+- simple-sc accepts base stations over BSSCI 1.0, with TLS and client certificates.
+  BSSCI 1.1 is experimental: it works with the simulated base station but has not been
+  tested with real base stations.
 - End-points attach over the air or are pre-attached. Uplinks received by several base
   stations are merged into one.
 - simple-ac connects to Service Centers over SCACI 1.1, registers its end-points there and
@@ -37,7 +38,7 @@ End-point ~~radio~~> Base station ──BSSCI──> simple-sc ──SCACI──
 - `trace-view`, to read every message that went over the wire.
 - `passport-gen`, to make test passport files.
 
-The ACINT MQTT interface and class B and C downlinks are not there yet.
+The ACINT MQTT interface is not there yet. Class B and C come in a later version.
 
 ## What it is not
 
@@ -81,7 +82,7 @@ takes you from here to a first uplink in a few minutes, with a simulated base st
 
 | Interface | Between | Versions |
 |---|---|---|
-| BSSCI | Base station and Service Center | 1.0 and 1.1, chosen per base station |
+| BSSCI | Base station and Service Center | 1.0, and 1.1 as experimental, chosen per base station |
 | SCACI | Service Center and Application Center | 1.1 |
 | ACINT | Application Center and application, over MQTT | 0.0.1 (in progress) |
 

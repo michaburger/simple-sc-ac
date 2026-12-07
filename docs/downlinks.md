@@ -59,7 +59,7 @@ A downlink in state `held` or `queued` can be revoked. Once it is sent, it is to
 ## Acknowledgements and reception reports
 
 When the end-point acknowledges a downlink in its next uplink, the base station reports
-it, and simple-ac stores the report (`dlRxAck`, BSSCI 1.1 base stations only). The same
+it, and simple-ac stores the report (`dlRxAck`, BSSCI 1.1 base stations only, experimental). The same
 goes for the reception quality the end-point measured (`dlRxStat`) and its statistics
 (`dlRxStcs`):
 
@@ -86,7 +86,7 @@ Queue a downlink while it runs. `sim-bs` prints each downlink it sends.
 
 ## Limits
 
-- Class A only. Class B and C downlinks are not there yet.
+- Class A only. Class B and C downlinks come in a later version.
 - Results and reports for an Application Center that is not connected are not kept.
 - simple-sc does not send `ulDataTx`; an Application Center that asks gets "UL TX not
   supported".
