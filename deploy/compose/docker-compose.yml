@@ -1,5 +1,7 @@
 # simple-sc, simple-ac and a Mosquitto broker on one machine (topology A).
 # Run from the repository root:  docker compose -f deploy/compose/docker-compose.yml up -d
+# The programs show the version in VERSION, "dev" without it:
+#   VERSION=$(git describe --tags --always) docker compose -f deploy/compose/docker-compose.yml up -d --build
 # See docs/compose.md for the first steps.
 
 name: simple-sc-ac
@@ -14,7 +16,7 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/Dockerfile
-      args: { PROGRAM: simple-sc }
+      args: { PROGRAM: simple-sc, VERSION: "${VERSION:-dev}" }
     restart: unless-stopped
     environment:
       # The certificate of simple-sc also names "sc", the address of simple-sc for simple-ac.
@@ -29,7 +31,7 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/Dockerfile
-      args: { PROGRAM: simple-ac }
+      args: { PROGRAM: simple-ac, VERSION: "${VERSION:-dev}" }
     restart: unless-stopped
     environment:
       SSCAC_ADMIN_LISTEN: 0.0.0.0:8108

@@ -12,6 +12,7 @@ import (
 
 	"github.com/michaburger/simple-sc-ac/internal/ac/node"
 	"github.com/michaburger/simple-sc-ac/internal/ac/store"
+	"github.com/michaburger/simple-sc-ac/internal/common/rest"
 )
 
 type blueprintView struct {
@@ -52,7 +53,7 @@ func (a *API) getBlueprint(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, err)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Type", rest.ContentType)
 	_, _ = io.WriteString(w, b.JSON)
 }
 

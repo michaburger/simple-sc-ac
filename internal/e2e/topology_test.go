@@ -39,7 +39,7 @@ func (e *events) counts() (int, int) {
 	return len(e.fresh), len(e.copies)
 }
 
-func preAttached(eui idt.EUI64, sh int) acstore.EndPoint {
+func preAttached(eui idt.EUI64, sh idt.ShortAddr) acstore.EndPoint {
 	return acstore.EndPoint{EUI: eui.String(), NwkKey: testKey, Class: "a", PreAttach: true, ShAddr: &sh}
 }
 
@@ -53,7 +53,7 @@ func TestTopologyB(t *testing.T) {
 		waitFor(t, "AC connected", func() bool { return a.client(t).Info().Connected })
 		for k := 0; k < 10; k++ {
 			ep := idt.EUI64(0x0200000000003000 + uint64(i*0x100+k))
-			if regs, err := a.node.AddEndPoint(context.Background(), preAttached(ep, 0x3000+i*0x100+k)); err != nil || regs[0].State != "registered" {
+			if regs, err := a.node.AddEndPoint(context.Background(), preAttached(ep, idt.ShortAddr(0x3000+i*0x100+k))); err != nil || regs[0].State != "registered" {
 				t.Fatalf("registration %v %v", regs, err)
 			}
 		}
@@ -172,7 +172,7 @@ func TestTopologyC(t *testing.T) {
 	}
 
 	// a class b end-point is registered at one Service Center only
-	sh := 0x4002
+	sh := idt.ShortAddr(0x4002)
 	regs, _ = a.node.AddEndPoint(ctx, acstore.EndPoint{EUI: "02-00-00-00-00-00-40-02", NwkKey: testKey, Class: "b", PreAttach: true, ShAddr: &sh})
 	ok, refused := 0, 0
 	for _, r := range regs {

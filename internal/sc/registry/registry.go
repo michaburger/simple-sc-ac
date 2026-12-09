@@ -150,21 +150,21 @@ func (r *Registry) SetStatus(eui string, status map[string]any) error {
 
 // EndPoint is one end-point entry.
 type EndPoint struct {
-	EUI           string `json:"epEui"`
-	OwnerAC       string `json:"ownerAc"`
-	Class         string `json:"class"`
-	NwkKey        string `json:"-"`
-	ShAddr        *int   `json:"shAddr,omitempty"`
-	PreAttach     bool   `json:"preAttach"`
-	AttachCnt     int64  `json:"attachCnt"`
-	LastPacketCnt int64  `json:"lastPacketCnt"`
-	State         string `json:"state"`
-	NwkSnKey      string `json:"-"`
-	DualChan      bool   `json:"dualChan"`
-	Repetition    bool   `json:"repetition"`
-	WideCarrOff   bool   `json:"wideCarrOff"`
-	LongBlkDist   bool   `json:"longBlkDist"`
-	AttachedVia   string `json:"attachedVia"`
+	EUI           string         `json:"epEui"`
+	OwnerAC       string         `json:"ownerAc"`
+	Class         string         `json:"class"`
+	NwkKey        string         `json:"-"`
+	ShAddr        *idt.ShortAddr `json:"shAddr,omitempty"`
+	PreAttach     bool           `json:"preAttach"`
+	AttachCnt     int64          `json:"attachCnt"`
+	LastPacketCnt int64          `json:"lastPacketCnt"`
+	State         string         `json:"state"`
+	NwkSnKey      string         `json:"-"`
+	DualChan      bool           `json:"dualChan"`
+	Repetition    bool           `json:"repetition"`
+	WideCarrOff   bool           `json:"wideCarrOff"`
+	LongBlkDist   bool           `json:"longBlkDist"`
+	AttachedVia   string         `json:"attachedVia"`
 }
 
 // Bidi reports whether the end-point receives downlinks.
@@ -211,7 +211,7 @@ func scanEP(s scanner) (EndPoint, error) {
 		return e, ErrNotFound
 	}
 	if sh.Valid {
-		v := int(sh.Int64)
+		v := idt.ShortAddr(sh.Int64)
 		e.ShAddr = &v
 	}
 	e.PreAttach, e.DualChan, e.Repetition, e.WideCarrOff, e.LongBlkDist = pre == 1, dc == 1, rep == 1, wco == 1, lbd == 1

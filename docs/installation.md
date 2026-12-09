@@ -24,6 +24,12 @@ This builds four programs into `bin/`: `simple-sc`, `simple-ac`, `sim-bs` and
 ./bin/simple-sc -version
 ```
 
+It shows `dev`. To build with a version, e.g. the git commit:
+
+```sh
+go build -ldflags "-X github.com/michaburger/simple-sc-ac/internal/common/buildinfo.Version=$(git describe --tags --always)" -o bin/ ./cmd/...
+```
+
 To build for another platform, set `GOOS` and `GOARCH`. The programs are pure Go, so this
 works from any computer, for example for a Raspberry Pi:
 
@@ -38,6 +44,8 @@ Build the image:
 ```sh
 docker build --build-arg PROGRAM=simple-sc -f deploy/docker/Dockerfile -t simple-sc .
 ```
+
+Add `--build-arg VERSION=1.2.3` to set the version the program shows.
 
 Run it with a named volume for the data and the BSSCI port published:
 

@@ -141,7 +141,7 @@ async function renderSC() {
   $("sc-ep-count").textContent = epl.length;
   rows("sc-ep", epl, 8, (e) => "<tr><td>" + stateMark(e.state) + '</td><td class="eui">' + esc(e.epEui) + "</td><td>" +
     esc(e.ownerAc ? acName[e.ownerAc] || e.ownerAc : "local") + '</td><td class="mono">' +
-    (e.shAddr != null ? esc(Number(e.shAddr).toString(16).toUpperCase().padStart(4, "0")) : "–") + "</td><td>" + esc(String(e.class || "").toUpperCase()) +
+    (e.shAddr ? esc(e.shAddr) : "–") + "</td><td>" + esc(String(e.class || "").toUpperCase()) +
     '</td><td class="num">' + (e.attachCnt >= 0 ? esc(e.attachCnt) : "–") + '</td><td class="num">' + (e.lastPacketCnt >= 0 ? esc(e.lastPacketCnt) : "–") +
     "</td><td>" + esc(bsName[e.attachedVia] || e.attachedVia || "") + "</td></tr>");
 

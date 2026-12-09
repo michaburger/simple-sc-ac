@@ -3,6 +3,7 @@
 #
 # This file stays inside the Compose subset that balena supports: named volumes only, no
 # bind mounts, no env_file. For Docker Compose on a computer use deploy/compose/.
+# The version the programs show is the "version" of balena.yml (deploy/balena/Dockerfile).
 
 version: "2.4"
 

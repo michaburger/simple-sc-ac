@@ -48,18 +48,18 @@ func b2i(b bool) int {
 
 // EndPoint is an end-point of this AC.
 type EndPoint struct {
-	EUI         string `json:"epEui"`
-	Name        string `json:"name,omitempty"`
-	Class       string `json:"class"`
-	NwkKey      string `json:"-"`
-	ShAddr      *int   `json:"shAddr,omitempty"`
-	PreAttach   bool   `json:"preAttach"`
-	AttachCnt   int64  `json:"attachCnt"`
-	PacketCnt   int64  `json:"packetCnt"`
-	DualChan    bool   `json:"dualChan"`
-	Repetition  bool   `json:"repetition"`
-	WideCarrOff bool   `json:"wideCarrOff"`
-	LongBlkDist bool   `json:"longBlkDist"`
+	EUI         string         `json:"epEui"`
+	Name        string         `json:"name,omitempty"`
+	Class       string         `json:"class"`
+	NwkKey      string         `json:"-"`
+	ShAddr      *idt.ShortAddr `json:"shAddr,omitempty"`
+	PreAttach   bool           `json:"preAttach"`
+	AttachCnt   int64          `json:"attachCnt"`
+	PacketCnt   int64          `json:"packetCnt"`
+	DualChan    bool           `json:"dualChan"`
+	Repetition  bool           `json:"repetition"`
+	WideCarrOff bool           `json:"wideCarrOff"`
+	LongBlkDist bool           `json:"longBlkDist"`
 	// Profile is the SCACI profile of the end-point, empty for none.
 	Profile string `json:"profile,omitempty"`
 	// RegExtra are further fields of SCACI reg, e.g. syncUphold or ulUlp, by their SCACI
@@ -147,7 +147,7 @@ func scanEP(r scanner) (EndPoint, error) {
 		e.Passport = json.RawMessage(pass)
 	}
 	if sh.Valid {
-		v := int(sh.Int64)
+		v := idt.ShortAddr(sh.Int64)
 		e.ShAddr = &v
 	}
 	e.PreAttach, e.DualChan, e.Repetition, e.WideCarrOff, e.LongBlkDist = pre == 1, dc == 1, rep == 1, wco == 1, lbd == 1
