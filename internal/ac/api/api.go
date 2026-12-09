@@ -90,6 +90,15 @@ func reply(w http.ResponseWriter, code int, v any) { rest.Reply(w, code, v) }
 
 func fail(w http.ResponseWriter, code int, err error) { rest.Fail(w, code, err) }
 
+// failStore answers 404 for an entry that does not exist, 500 for any other error.
+func failStore(w http.ResponseWriter, err error) {
+	code := 500
+	if errors.Is(err, store.ErrNotFound) {
+		code = 404
+	}
+	fail(w, code, err)
+}
+
 func (a *API) infos() []scclient.Info {
 	var out []scclient.Info
 	for _, c := range a.Node.Clients() {
@@ -171,7 +180,7 @@ func (a *API) listEP(w http.ResponseWriter, _ *http.Request) {
 func (a *API) getEP(w http.ResponseWriter, r *http.Request) {
 	e, err := a.Store.EndPoint(r.PathValue("eui"))
 	if err != nil {
-		fail(w, 404, err)
+		failStore(w, err)
 		return
 	}
 	v := a.view(e)
@@ -230,7 +239,7 @@ func (a *API) putEP(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) deleteEP(w http.ResponseWriter, r *http.Request) {
 	if err := a.Node.RemoveEndPoint(r.Context(), r.PathValue("eui")); err != nil {
-		fail(w, 404, err)
+		failStore(w, err)
 		return
 	}
 	w.WriteHeader(204)

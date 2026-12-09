@@ -66,7 +66,7 @@ func (a *API) getImport(w http.ResponseWriter, r *http.Request) {
 	}
 	p, err := a.Store.PassportImportByID(id)
 	if err != nil {
-		fail(w, 404, err)
+		failStore(w, err)
 		return
 	}
 	var rep map[string]any
@@ -192,7 +192,7 @@ func (a *API) publicPassportKey(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) deletePassportKey(w http.ResponseWriter, r *http.Request) {
 	if err := a.Store.DeletePassportKey(r.PathValue("kid")); err != nil {
-		fail(w, 404, err)
+		failStore(w, err)
 		return
 	}
 	w.WriteHeader(204)
