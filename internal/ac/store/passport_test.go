@@ -157,7 +157,7 @@ func TestBlueprintsAndDecoded(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	id, fresh, err := s.AddUplinkID(Uplink{SC: "lab", EPEui: "02-00-00-00-00-00-00-01", PacketCnt: 1, RxNs: 5, Payload: "01"})
+	id, fresh, err := s.AddUplink(Uplink{SC: "lab", EPEui: "02-00-00-00-00-00-00-01", PacketCnt: 1, RxNs: 5, Payload: "01"})
 	if err != nil || !fresh || id == 0 {
 		t.Fatal(id, fresh, err)
 	}

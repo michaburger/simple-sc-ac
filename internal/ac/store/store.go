@@ -335,15 +335,10 @@ func boolPtr(v sql.NullInt64) *bool {
 	return &b
 }
 
-// AddUplink stores an uplink and updates the state. It returns false for a packet
-// counter the AC has already stored (the same uplink through a second SC, or a replay).
-func (s *Store) AddUplink(u Uplink) (bool, error) {
-	_, fresh, err := s.AddUplinkID(u)
-	return fresh, err
-}
-
-// AddUplinkID is AddUplink that also returns the id of the new uplink.
-func (s *Store) AddUplinkID(u Uplink) (int64, bool, error) {
+// AddUplink stores an uplink, updates the state and returns the id of the new uplink. It
+// returns false for a packet counter the AC has already stored (the same uplink through a
+// second SC, or a replay).
+func (s *Store) AddUplink(u Uplink) (int64, bool, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return 0, false, err

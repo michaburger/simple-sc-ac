@@ -70,7 +70,10 @@ func (a *API) getImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var rep map[string]any
-	_ = json.Unmarshal(p.Report, &rep)
+	if err := json.Unmarshal(p.Report, &rep); err != nil || rep == nil {
+		fail(w, 500, fmt.Errorf("stored report: %v", err))
+		return
+	}
 	rep["id"] = p.ID
 	reply(w, 200, rep)
 }
