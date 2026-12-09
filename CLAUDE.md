@@ -26,3 +26,24 @@ Open source mioty Service Center (`simple-sc`) and Application Center (`simple-a
     copies of specifications or lab details. Specifications are linked, not copied.
 11. Before every commit run the quick check, and before a pull request the checklist in
     [docs/testing.md](docs/testing.md).
+
+## Map
+
+| Path | What |
+|---|---|
+| `cmd/simple-sc`, `cmd/simple-ac`, `cmd/simple-status` | The three programs: flags, start-up, wiring |
+| `cmd/sim-bs`, `cmd/passport-gen`, `cmd/trace-view` | Tools for tests without hardware |
+| `internal/sc/bssci` | BSSCI server: base station sessions, attach, detach, uplinks, downlinks |
+| `internal/sc/scaci` | SCACI server: Application Center sessions, delivery buffer |
+| `internal/sc/registry` | SQLite state of simple-sc, migrations in `migrations/` |
+| `internal/sc/api`, `internal/ac/api` | REST interfaces, every route is listed in `api.go` |
+| `internal/ac/node` | Core of simple-ac: end-points, Service Center clients, uplinks, downlinks, decoding |
+| `internal/ac/scclient` | SCACI client towards one Service Center |
+| `internal/ac/store` | SQLite state of simple-ac, migrations in `migrations/` |
+| `internal/ac/passport`, `blueprint`, `oms`, `legacymqtt` | Passport import, blueprint engine, wireless M-Bus decoder, legacy MQTT output |
+| `internal/proto` | Shared protocol stack: `framing`, `codec` (MessagePack), `schema`, `engine` (one connection), `version`, `session`, `trace` |
+| `internal/common` | Shared helpers: `config` (every key and its variable), `idt`, `labca`, `mcrypto`, `rest`, `store`, `app` |
+| `internal/sim`, `internal/status` | Simulated base station and load test, status page |
+| `internal/e2e` | End-to-end tests with simple-sc, simple-ac and `sim-bs` in one process |
+| `schemas/` | Message definitions per interface version, built into the programs |
+

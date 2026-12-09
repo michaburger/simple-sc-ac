@@ -17,8 +17,16 @@ cd simple-sc-ac
 go build -o bin/ ./cmd/...
 ```
 
-This builds four programs into `bin/`: `simple-sc`, `simple-ac`, `sim-bs` and
-`trace-view` (with `.exe` on Windows). Check it:
+This builds six programs into `bin/` (with `.exe` on Windows):
+
+| Program | What it is |
+|---|---|
+| `simple-sc` | The Service Center |
+| `simple-ac` | The Application Center |
+| `simple-status` | A read-only [status page](status-page.md) for both |
+| `sim-bs`, `passport-gen`, `trace-view` | [Tools](tools.md): a simulated base station, test passport files, the message trace |
+
+Check it:
 
 ```sh
 ./bin/simple-sc -version

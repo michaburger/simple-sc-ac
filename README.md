@@ -62,15 +62,34 @@ go build -o bin/ ./cmd/...
 ```
 
 simple-sc creates a `data` folder with its identity and a lab certificate authority, and
-waits for base stations on port 16107. The [getting started guide](docs/getting-started.md)
-takes you from here to a first uplink in a few minutes, with a simulated base station.
+waits for base stations on port 16107. On Windows, run the commands in Git Bash. The
+[getting started guide](docs/getting-started.md) takes you from here to a first uplink in
+simple-ac in a few minutes, with a simulated base station.
+
+## Connect a base station
+
+A base station connects to simple-sc over TLS, with a client certificate from the lab
+certificate authority of simple-sc.
+
+1. Start simple-sc with the address the base station uses for it, so that it is in the
+   server certificate: `SSCAC_BSSCI_CERT_HOSTS=192.168.1.10 ./bin/simple-sc`.
+2. Issue a certificate for the base station, with its EUI-64:
+   `./bin/simple-sc ca issue -name bs-1 -eui 70-B3-D5-00-00-00-00-01`.
+3. On the base station, set address, port 16107, the CA certificate `data/ca/ca.pem`,
+   and the client certificate and key from `data/ca/issued/`.
+4. Accept it once it shows up as pending:
+   `curl -X POST localhost:8107/api/basestations/70-B3-D5-00-00-00-00-01/accept`.
+
+The details and what to do when it does not connect are in
+[connecting a base station](docs/base-stations.md). The base stations tested so far are
+in [tested devices](docs/tested-devices.md).
 
 ## Documentation
 
 | Guide | What you learn |
 |---|---|
 | [Installation](docs/installation.md) | Build from source, run with Docker, the data folder |
-| [Getting started](docs/getting-started.md) | First run, add an end-point, simulate a base station, read the uplinks |
+| [Getting started](docs/getting-started.md) | simple-sc and simple-ac on one computer, an end-point, a simulated base station, the uplinks |
 | [Connecting a base station](docs/base-stations.md) | Certificates, address and port, accepting a new base station |
 | [Connecting an Application Center](docs/application-center.md) | Onboarding simple-ac, adding end-points, receiving uplinks |
 | [End-Point Passports](docs/passports.md) | Importing the end-points a manufacturer delivers |
