@@ -11,7 +11,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 
-	"github.com/michaburger/simple-sc-ac/internal/common/jsonschema"
+	"github.com/michaburger/simple-sc-ac/internal/ac/passport/jsonschema"
 )
 
 // MaxFutureIAT is how far an iat may lie in the future. A record signed with a clock

@@ -14,8 +14,7 @@ import (
 //	EUI-64 (8) | 0xFF | 0x00 | attach counter (4) | 0xFFFF
 //
 // truncated to its 4 most significant bytes. EUI-64 and counter are most significant
-// octet first. The octet order of the counter is still to be confirmed with a recorded
-// attach of a real end-point.
+// octet first.
 func AttachSignature(networkKey []byte, epEUI uint64, attachCnt uint32) ([4]byte, error) {
 	var out [4]byte
 	v := make([]byte, 16)
