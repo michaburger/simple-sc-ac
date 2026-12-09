@@ -16,7 +16,7 @@ func TestEUI64(t *testing.T) {
 	if e.String() != "70-B3-D5-00-00-00-00-01" {
 		t.Fatalf("text %s", e)
 	}
-	if got := EUI64(18205882861800652800).String(); got != "FC-A8-4A-01-00-00-00-00" {
+	if got := EUI64(17437937757178560513).String(); got != "F2-00-00-00-00-00-00-01" {
 		t.Fatalf("above 2^63: %s", got)
 	}
 	for _, bad := range []string{

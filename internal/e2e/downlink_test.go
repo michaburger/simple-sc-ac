@@ -21,8 +21,8 @@ func dlState(t *testing.T, a *ac, id int64) acstore.Downlink {
 	return d
 }
 
-// M4: class A downlink through simple-ac, simple-sc and a simulated base station, on
-// BSSCI 1.1 and 1.0.
+// TestDownlinkClassA sends a class A downlink through simple-ac, simple-sc and a simulated
+// base station, on BSSCI 1.1 and 1.0.
 func TestDownlinkClassA(t *testing.T) {
 	for i, ver := range []string{"1.1.0", "1.0.0"} {
 		t.Run(ver, func(t *testing.T) {
@@ -42,7 +42,7 @@ func TestDownlinkClassA(t *testing.T) {
 			if err != nil || d.State != "failed" || d.Error == "" {
 				t.Fatalf("downlink without a base station: %+v %v", d, err)
 			}
-			// the SC keeps the refused request (E44)
+			// the SC keeps the refused request, so it shows in its downlink list
 			if sl, _ := s.reg.Downlinks(eui, 10); len(sl) != 1 || sl[0].State != "failed" || sl[0].ErrorCode != 95 || sl[0].ACQueID != d.ID || sl[0].Error == "" {
 				t.Fatalf("refused downlink at the SC %+v", sl)
 			}

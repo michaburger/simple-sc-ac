@@ -68,7 +68,7 @@ func store() map[string]any {
 
 func TestValidate(t *testing.T) {
 	s := loadDemo(t)
-	valid(t, s, map[string]any{"command": "hello", "opId": int64(0), "version": "1.0.0", "deviceId": uint64(18205882861800652800)})
+	valid(t, s, map[string]any{"command": "hello", "opId": int64(0), "version": "1.0.0", "deviceId": uint64(17437937757178560513)})
 	valid(t, s, store())
 	valid(t, s, map[string]any{"command": "pingCmp", "opId": int64(-4)})
 

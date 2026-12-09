@@ -21,7 +21,7 @@ func TestUplinkPayload(t *testing.T) {
 		EndPoint: store.EndPoint{EUI: "02-00-00-00-00-00-00-01"},
 		Msg: map[string]any{"packetCnt": uint64(12), "format": uint64(0), "userData": []byte{0x01, 0xFF}, "dlOpen": true,
 			"baseStations": []any{map[string]any{"bsEui": uint64(0xFFFFFFFFFFFFFFFE), "rxTime": uint64(1795513441632464123), "rssi": -65.5, "snr": 27.0}}},
-		Blueprint: &store.Blueprint{TypeEUI: "FCA84A0100000000", JSON: `{"typeEui":"FCA84A0100000000","meta":{"vendor":"Acme","name":"T"}}`},
+		Blueprint: &store.Blueprint{TypeEUI: "F200000000000001", JSON: `{"typeEui":"F200000000000001","meta":{"vendor":"Acme","name":"T"}}`},
 		Decoded: &blueprint.Decoded{OK: true, Fields: []blueprint.Field{
 			{Name: "Temperature", Unit: "°C", Value: json.Number("21.5")}, {Name: "_raw", Value: 1, Hidden: true}}},
 	}
@@ -31,7 +31,7 @@ func TestUplinkPayload(t *testing.T) {
 	}
 	s := string(b)
 	// 64 bit values exactly, above 2^53 and 2^63.
-	for _, want := range []string{`"bsEui":18446744073709551614`, `"rxTime":1795513441632464123`, `"typeEui":18205882861800652800`,
+	for _, want := range []string{`"bsEui":18446744073709551614`, `"rxTime":1795513441632464123`, `"typeEui":17437937757178560513`,
 		`"data":[1,255]`, `"cnt":12`, `"dlOpen":true`, `"dlAck":false`, `"meta":{"vendor":"Acme","name":"T"}`,
 		`"Temperature":{"label":"","unit":"°C","value":21.5}`} {
 		if !strings.Contains(s, want) {
@@ -49,12 +49,12 @@ func TestUplinkPayload(t *testing.T) {
 }
 
 func TestParseRegister(t *testing.T) {
-	ep, err := ParseRegister([]byte(`{"eui":144115188075855873,"shAddr":4660,"nwkKey":"000102030405060708090a0b0c0d0e0f","bidi":true,"preAttach":true,"typeEui":18205882861800652800}`))
+	ep, err := ParseRegister([]byte(`{"eui":144115188075855873,"shAddr":4660,"nwkKey":"000102030405060708090a0b0c0d0e0f","bidi":true,"preAttach":true,"typeEui":17437937757178560513}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if ep.EUI != "02-00-00-00-00-00-00-01" || ep.Class != "a" || *ep.ShAddr != 0x1234 || ep.NwkKey != "000102030405060708090A0B0C0D0E0F" ||
-		!ep.PreAttach || ep.Blueprint != "FCA84A0100000000" || ep.Source != "mqtt" {
+		!ep.PreAttach || ep.Blueprint != "F200000000000001" || ep.Source != "mqtt" {
 		t.Fatalf("%+v", ep)
 	}
 	ep, err = ParseRegister([]byte(`{"eui":"02-00-00-00-00-00-00-0a","nwkKey":"000102030405060708090A0B0C0D0E0F"}`))

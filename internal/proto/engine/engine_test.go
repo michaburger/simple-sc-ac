@@ -64,14 +64,14 @@ func newPair(t *testing.T, clientCfg, serverCfg Config) *pair {
 }
 
 func hello() map[string]any {
-	return map[string]any{"version": "1.0.0", "deviceId": uint64(18205882861800652800)}
+	return map[string]any{"version": "1.0.0", "deviceId": uint64(17437937757178560513)}
 }
 
 func TestCallAndComplete(t *testing.T) {
 	done := make(chan map[string]any, 1)
 	p := newPair(t, Config{}, Config{
 		Handler: func(_ context.Context, op *schema.Operation, msg map[string]any) (map[string]any, *OpError) {
-			if msg["deviceId"] != uint64(18205882861800652800) {
+			if msg["deviceId"] != uint64(17437937757178560513) {
 				return nil, Errorf(EINVAL, "deviceId changed: %v", msg["deviceId"])
 			}
 			return map[string]any{"accepted": true}, nil

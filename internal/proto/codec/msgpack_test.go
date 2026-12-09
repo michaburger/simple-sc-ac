@@ -46,7 +46,7 @@ func TestRoundTrip64Bit(t *testing.T) {
 	msg := map[string]any{
 		"command":  "test",
 		"opId":     int64(-9223372036854775807),
-		"eui":      uint64(18205882861800652800), // above 2^63
+		"eui":      uint64(17437937757178560513), // above 2^63
 		"time":     uint64(1795517042215640215),  // above 2^53
 		"neg":      int64(math.MinInt64),
 		"f32":      float32(0.25),
@@ -64,7 +64,7 @@ func TestRoundTrip64Bit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got["eui"] != uint64(18205882861800652800) || got["time"] != uint64(1795517042215640215) {
+	if got["eui"] != uint64(17437937757178560513) || got["time"] != uint64(1795517042215640215) {
 		t.Fatalf("64 bit values changed: %v %v", got["eui"], got["time"])
 	}
 	if got["opId"] != int64(-9223372036854775807) || got["neg"] != int64(math.MinInt64) {

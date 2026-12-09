@@ -68,7 +68,7 @@ func TestDerivedIsLocalStableAndPerRole(t *testing.T) {
 }
 
 func TestBalenaFallbackAndRandom(t *testing.T) {
-	withHardware(t, []string{"02:42:ac:11:00:02"}, "8dc645682e14dc9296ddf3f4fad50409")
+	withHardware(t, []string{"02:42:ac:11:00:02"}, "0123456789abcdef0123456789abcdef")
 	r, _ := Resolve("sc", "", t.TempDir())
 	if r.Source != FromBalena {
 		t.Fatalf("%+v", r)
