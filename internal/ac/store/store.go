@@ -391,7 +391,9 @@ func (s *Store) AddReceptions(ep string, packetCnt int64, recs []map[string]any)
 		return err
 	}
 	var list []map[string]any
-	_ = json.Unmarshal([]byte(old), &list)
+	dec := json.NewDecoder(strings.NewReader(old))
+	dec.UseNumber() // nanosecond times above 2^53 stay exact
+	_ = dec.Decode(&list)
 	seen := map[any]bool{}
 	for _, r := range list {
 		seen[r["bsEui"]] = true
