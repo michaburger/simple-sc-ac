@@ -35,9 +35,6 @@ nav a:hover { color: var(--white); }
 .who a { color: var(--light-grey); }
 
 /* Lab mode band */
-.lab { background: var(--section-black); color: var(--light-grey); font-size: 14px; border-top: 1px solid rgba(255,255,255,.18); }
-.lab .wrap { display: flex; gap: var(--s4); align-items: center; padding-top: var(--s3); padding-bottom: var(--s3); }
-.lab b { color: var(--orange); letter-spacing: .08em; text-transform: uppercase; font-size: 12px; }
 
 /* Title row */
 .title { padding: var(--s8) 0 var(--s6); display: flex; align-items: flex-end; gap: var(--s6); flex-wrap: wrap; border-bottom: 1px solid var(--light-grey); }
@@ -114,7 +111,6 @@ footer .r { margin-left: auto; }
   .mark { white-space: nowrap; font-size: 18px; }
   nav { margin-left: 0; order: 3; width: 100%; height: 48px; margin-top: var(--s3); }
   nav a { flex: 1; justify-content: center; padding: 0 var(--s3); font-size: 13px; }
-  .lab .wrap { align-items: flex-start; }
   .refresh { margin-left: 0; }
 }
 

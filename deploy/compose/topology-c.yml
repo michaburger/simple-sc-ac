@@ -16,7 +16,7 @@ x-sc: &sc
   build:
     context: ../..
     dockerfile: deploy/docker/Dockerfile
-    args: { PROGRAM: simple-sc }
+    args: { PROGRAM: simple-sc, VERSION: "${VERSION:-dev}" }
   restart: unless-stopped
 
 services:
@@ -44,7 +44,7 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/Dockerfile
-      args: { PROGRAM: simple-ac }
+      args: { PROGRAM: simple-ac, VERSION: "${VERSION:-dev}" }
     restart: unless-stopped
     environment:
       SSCAC_ADMIN_LISTEN: 0.0.0.0:8108

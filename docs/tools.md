@@ -26,8 +26,10 @@ own changes, without hardware.
 | `-dl-open` | off | Uplinks open a downlink window, queued [downlinks](downlinks.md) are sent in it |
 | `-dl-expiry` | `5m` | A queued downlink without a window expires after this time |
 
-The end-points have to be added to simple-sc first, with the same EUI and key. Use keys
-you make up, never the key of a real device.
+Add the end-points first, with the same EUI and key: on simple-ac, which registers them
+at simple-sc, as in [getting started](getting-started.md), or on simple-sc directly when
+you run it without an Application Center. Use keys you make up, never the key of a real
+device.
 
 Things to try:
 

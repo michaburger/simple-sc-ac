@@ -151,10 +151,13 @@ a power loss the base stations start a new session.
 
 ## Adding end-points
 
-End-points have to be known to simple-sc before they can attach. Add each with its EUI
-and network key, see the [REST interface](rest-api.md). An end-point that sends without
-attaching first (unidirectional, class Z) is added with `"preAttach": true` and its short
-address, and simple-sc passes it to all base stations at once.
+End-points have to be known to simple-sc before they can attach. With an Application
+Center, add them there, it registers them at simple-sc, see
+[connecting an Application Center](application-center.md#add-end-points). Without one,
+add each on simple-sc with its EUI and network key, see the [REST interface](rest-api.md).
+An end-point that sends without attaching first (unidirectional, class Z) is added with
+`"preAttach": true` and its short address, and simple-sc passes it to all base stations
+at once.
 
 ## Several base stations
 

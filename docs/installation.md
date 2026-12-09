@@ -101,11 +101,12 @@ Everything simple-sc keeps is in one folder: `data` next to where you start it, 
 |---|---|
 | `identity/sc.eui` | The EUI-64 of this Service Center, created at the first start |
 | `ca/ca.pem`, `ca/ca.key` | The lab certificate authority. Keep `ca.key` private |
-| `ca/sc.pem`, `ca/sc.key` | The server certificate base stations see |
+| `ca/sc.pem`, `ca/sc.key` | The server certificate base stations and Application Centers see |
 | `ca/issued/` | Certificates you issued with `simple-sc ca issue` |
+| `ac/` | Bundles written by `simple-sc ac add` without `-out` |
 | `schemas/` | Empty. A [schema file](../schemas/README.md) here replaces the built-in one of the same version |
-| `sc.sqlite` | Base stations, end-points, uplinks |
-| `trace/trace.jsonl` | Every BSSCI message, one per line, keys removed |
+| `sc.sqlite` | Base stations, end-points, uplinks, Application Centers |
+| `trace/trace.jsonl` | Every BSSCI and SCACI message, one per line, keys removed |
 
 simple-ac has its own data folder with the same layout for `identity` and `trace`, plus:
 
