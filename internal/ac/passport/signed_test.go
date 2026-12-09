@@ -149,7 +149,7 @@ func TestSignedFile(t *testing.T) {
 		sign(t, key, jose.ES256, payload(t, eui1), iat0.Unix()),
 		sign(t, key, jose.ES256, payload(t, eui2), float64(iat0.Unix())+0.5))
 	d := reader(t).ReadFile(f, trust, withKeys(Options{}))
-	if len(d.Accepted()) != 2 {
+	if len(accepted(d)) != 2 {
 		t.Fatalf("document %v, records %s / %s", d.Findings, findings(d.Records[0]), findings(d.Records[1]))
 	}
 	r := d.Records[1]
@@ -341,7 +341,7 @@ func TestDuplicateAcrossRecords(t *testing.T) {
 		sign(t, key, jose.ES256, payload(t, eui1), iat0.Unix()),
 		sign(t, key, jose.ES256, payload(t, eui1), iat0.Unix()+10))
 	d := reader(t).ReadFile(f, trustWith(t, "acme", pemPublic(t, &key.PublicKey)), withKeys(Options{}))
-	if len(d.Accepted()) != 0 || !hasFinding(d.Records[0].Findings, "epEui", "appears 2 times") {
+	if len(accepted(d)) != 0 || !hasFinding(d.Records[0].Findings, "epEui", "appears 2 times") {
 		t.Fatalf("%s / %s", findings(d.Records[0]), findings(d.Records[1]))
 	}
 }
@@ -353,7 +353,7 @@ func TestCleartextFile(t *testing.T) {
 		t.Fatalf("unsigned refused by default: %v", d.Findings)
 	}
 	d = reader(t).ReadFile(clear, &Trust{}, withKeys(Options{AllowUnsigned: true}))
-	if len(d.Accepted()) != 1 || d.Records[0].Passport != -1 || d.Records[0].Signer != "" {
+	if len(accepted(d)) != 1 || d.Records[0].Passport != -1 || d.Records[0].Signer != "" {
 		t.Fatalf("unsigned allowed: %v %+v", d.Findings, d.Records)
 	}
 }

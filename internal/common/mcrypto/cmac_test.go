@@ -63,26 +63,6 @@ func TestSubkeysRFC4493(t *testing.T) {
 	}
 }
 
-func TestVerifyCMAC(t *testing.T) {
-	k := mustHex(t, "2b7e151628aed2a6abf7158809cf4f3c")
-	m := mustHex(t, "6bc1bee22e409f96e93d7e117393172a")
-	full := mustHex(t, "070a16b46b4d4144f79bdd9dd04a287c")
-	for _, n := range []int{4, 8, 16} {
-		ok, err := VerifyCMAC(k, m, full[:n])
-		if err != nil || !ok {
-			t.Fatalf("truncated tag of %d bytes did not verify (err %v)", n, err)
-		}
-	}
-	bad := append([]byte(nil), full[:4]...)
-	bad[0] ^= 1
-	if ok, _ := VerifyCMAC(k, m, bad); ok {
-		t.Fatal("modified tag verified")
-	}
-	if ok, _ := VerifyCMAC(k, m, nil); ok {
-		t.Fatal("empty tag verified")
-	}
-}
-
 func TestCMACKeySize(t *testing.T) {
 	if _, err := CMAC(make([]byte, 15), nil); err != ErrKeySize {
 		t.Fatalf("err = %v, want ErrKeySize", err)

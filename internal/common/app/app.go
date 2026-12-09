@@ -61,7 +61,7 @@ func Start(role string, c *config.Common) (*Env, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, iface := range []string{"bssci", "scaci", "acint"} {
+	for _, iface := range []string{"bssci", "bssci-vm", "scaci"} {
 		if v := set.Versions(iface); len(v) > 0 {
 			log.Info("schema files loaded", "interface", iface, "versions", v)
 		}

@@ -81,21 +81,6 @@ type Document struct {
 // result.
 func (d *Document) OK() bool { return !hasError(d.Findings) }
 
-// Accepted returns the records that can be imported: none if the document has an error,
-// otherwise every record without an error.
-func (d *Document) Accepted() []*Record {
-	if !d.OK() {
-		return nil
-	}
-	var out []*Record
-	for _, r := range d.Records {
-		if r.OK() {
-			out = append(out, r)
-		}
-	}
-	return out
-}
-
 // Options change how strictly records are checked.
 type Options struct {
 	// AllowPlaintextKeys accepts key material carried as nwkKey and appKey. The
