@@ -85,6 +85,7 @@ takes you from here to a first uplink in a few minutes, with a simulated base st
 | [Running on balena](docs/balena.md) | Everything on a Raspberry Pi next to the base station, status page on the public device URL |
 | [Status page](docs/status-page.md) | The read-only web page of `simple-status`, login and settings |
 | [Tools](docs/tools.md) | `sim-bs`, `passport-gen` and `trace-view` |
+| [Tested devices](docs/tested-devices.md) | Base stations and end-points run with simple-sc-ac, and what was tested |
 
 ## mioty interfaces
 
