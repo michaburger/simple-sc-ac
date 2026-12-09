@@ -2,7 +2,6 @@ package api
 
 import (
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/michaburger/simple-sc-ac/internal/ac/node"
 	"github.com/michaburger/simple-sc-ac/internal/ac/store"
+	"github.com/michaburger/simple-sc-ac/internal/common/rest"
 )
 
 // DecoderRequest is the body of PUT /api/endpoints/{eui}/decoder.
@@ -22,9 +22,7 @@ type DecoderRequest struct {
 // setEndPointDecoder sets the decoder of an end-point, {"decoder": ""} removes it.
 func (a *API) setEndPointDecoder(w http.ResponseWriter, r *http.Request) {
 	var q DecoderRequest
-	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<16))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&q); err != nil {
+	if err := rest.Decode(io.LimitReader(r.Body, 1<<16), &q); err != nil {
 		fail(w, 400, err)
 		return
 	}
@@ -56,9 +54,7 @@ type OMSDecodeRequest struct {
 // decodeOMS decodes a wireless M-Bus / OMS telegram, to try a key or a payload.
 func (a *API) decodeOMS(w http.ResponseWriter, r *http.Request) {
 	var q OMSDecodeRequest
-	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<16))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&q); err != nil {
+	if err := rest.Decode(io.LimitReader(r.Body, 1<<16), &q); err != nil {
 		fail(w, 400, err)
 		return
 	}

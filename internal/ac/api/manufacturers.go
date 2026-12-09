@@ -2,7 +2,6 @@ package api
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/michaburger/simple-sc-ac/internal/ac/passport"
 	"github.com/michaburger/simple-sc-ac/internal/ac/store"
+	"github.com/michaburger/simple-sc-ac/internal/common/rest"
 )
 
 // ManufacturerRequest is the body of POST /api/manufacturers.
@@ -70,9 +70,7 @@ func (a *API) addManufacturer(w http.ResponseWriter, r *http.Request) {
 	if bytes.HasPrefix(bytes.TrimSpace(body), []byte("-----BEGIN")) {
 		q = ManufacturerRequest{Name: r.URL.Query().Get("name"), PEM: string(body)}
 	} else {
-		dec := json.NewDecoder(bytes.NewReader(body))
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&q); err != nil {
+		if err := rest.Decode(bytes.NewReader(body), &q); err != nil {
 			fail(w, 400, err)
 			return
 		}

@@ -5,8 +5,10 @@ package rest
 import (
 	"encoding"
 	"encoding/json"
+	"io"
 	"net/http"
 	"reflect"
+	"strconv"
 )
 
 // ContentType is the media type of every answer.
@@ -24,6 +26,23 @@ func Reply(w http.ResponseWriter, code int, v any) {
 // Fail writes {"error": "..."} with the status code.
 func Fail(w http.ResponseWriter, code int, err error) {
 	Reply(w, code, map[string]string{"error": err.Error()})
+}
+
+// Decode reads one JSON value from body into v. Unknown fields are an error, so that a
+// typo in a request does not go unnoticed.
+func Decode(body io.Reader, v any) error {
+	dec := json.NewDecoder(body)
+	dec.DisallowUnknownFields()
+	return dec.Decode(v)
+}
+
+// Limit returns the query parameter limit of a list request: 1 to 1000, default 50.
+func Limit(r *http.Request) int {
+	n, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if n <= 0 || n > 1000 {
+		return 50
+	}
+	return n
 }
 
 var (

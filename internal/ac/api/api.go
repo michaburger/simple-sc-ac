@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/michaburger/simple-sc-ac/internal/ac/node"
@@ -182,9 +181,7 @@ func (a *API) getEP(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) putEP(w http.ResponseWriter, r *http.Request) {
 	var q EndPointRequest
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&q); err != nil {
+	if err := rest.Decode(r.Body, &q); err != nil {
 		fail(w, 400, err)
 		return
 	}
@@ -240,10 +237,7 @@ func (a *API) deleteEP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) uplinks(w http.ResponseWriter, r *http.Request) {
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	if limit <= 0 || limit > 1000 {
-		limit = 50
-	}
+	limit := rest.Limit(r)
 	l, err := a.Store.Uplinks(r.URL.Query().Get("ep"), limit)
 	if err != nil {
 		fail(w, 500, err)

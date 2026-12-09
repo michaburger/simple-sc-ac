@@ -4,7 +4,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -68,6 +67,15 @@ func reply(w http.ResponseWriter, code int, v any) { rest.Reply(w, code, v) }
 
 func fail(w http.ResponseWriter, code int, err error) { rest.Fail(w, code, err) }
 
+// failStore answers a registry error: 404 for an unknown entry, 500 otherwise.
+func failStore(w http.ResponseWriter, err error) {
+	code := 500
+	if errors.Is(err, registry.ErrNotFound) {
+		code = 404
+	}
+	fail(w, code, err)
+}
+
 func (a *API) status(w http.ResponseWriter, _ *http.Request) {
 	var conn []map[string]any
 	if a.BSSCI != nil {
@@ -128,11 +136,7 @@ func (a *API) setBS(state string) http.HandlerFunc {
 			return
 		}
 		if err := a.Reg.SetBaseStationState(eui, state, ""); err != nil {
-			code := 500
-			if errors.Is(err, registry.ErrNotFound) {
-				code = 404
-			}
-			fail(w, code, err)
+			failStore(w, err)
 			return
 		}
 		if a.BSSCI != nil {
@@ -158,8 +162,8 @@ func (a *API) listEP(w http.ResponseWriter, _ *http.Request) {
 
 func (a *API) getEP(w http.ResponseWriter, r *http.Request) {
 	e, err := a.Reg.EndPoint(r.PathValue("eui"))
-	if errors.Is(err, registry.ErrNotFound) {
-		fail(w, 404, err)
+	if err != nil {
+		failStore(w, err)
 		return
 	}
 	reply(w, 200, e)
@@ -167,9 +171,7 @@ func (a *API) getEP(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) putEP(w http.ResponseWriter, r *http.Request) {
 	var q EndPointRequest
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&q); err != nil {
+	if err := rest.Decode(r.Body, &q); err != nil {
 		fail(w, 400, err)
 		return
 	}
@@ -204,17 +206,14 @@ func (a *API) deleteEP(w http.ResponseWriter, r *http.Request) {
 		a.BSSCI.RevokeEndPoint(eui)
 	}
 	if err := a.Reg.DeleteEndPoint(eui); err != nil {
-		fail(w, 404, err)
+		failStore(w, err)
 		return
 	}
 	w.WriteHeader(204)
 }
 
 func (a *API) uplinks(w http.ResponseWriter, r *http.Request) {
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	if limit <= 0 || limit > 1000 {
-		limit = 50
-	}
+	limit := rest.Limit(r)
 	l, err := a.Reg.Uplinks(r.URL.Query().Get("ep"), limit)
 	if err != nil {
 		fail(w, 500, err)
@@ -224,10 +223,7 @@ func (a *API) uplinks(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) downlinks(w http.ResponseWriter, r *http.Request) {
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	if limit <= 0 || limit > 1000 {
-		limit = 50
-	}
+	limit := rest.Limit(r)
 	l, err := a.Reg.Downlinks(r.URL.Query().Get("ep"), limit)
 	if err != nil {
 		fail(w, 500, err)
@@ -266,11 +262,7 @@ func (a *API) resetPacketCounter(w http.ResponseWriter, r *http.Request) {
 	}
 	ep, err := a.BSSCI.ResetPacketCounter(eui)
 	if err != nil {
-		code := 500
-		if errors.Is(err, registry.ErrNotFound) {
-			code = 404
-		}
-		fail(w, code, err)
+		failStore(w, err)
 		return
 	}
 	reply(w, 200, ep)
@@ -289,11 +281,7 @@ func (a *API) setAC(state string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		eui := r.PathValue("eui")
 		if err := a.Reg.SetApplicationCenterState(eui, state); err != nil {
-			code := 500
-			if errors.Is(err, registry.ErrNotFound) {
-				code = 404
-			}
-			fail(w, code, err)
+			failStore(w, err)
 			return
 		}
 		if state == "disabled" && a.SCACI != nil {
@@ -308,11 +296,7 @@ func (a *API) setAC(state string) http.HandlerFunc {
 func (a *API) deleteBS(w http.ResponseWriter, r *http.Request) {
 	eui := r.PathValue("eui")
 	if err := a.Reg.DeleteBaseStation(eui); err != nil {
-		code := 500
-		if errors.Is(err, registry.ErrNotFound) {
-			code = 404
-		}
-		fail(w, code, err)
+		failStore(w, err)
 		return
 	}
 	if a.BSSCI != nil {
@@ -381,9 +365,7 @@ func (a *API) addAC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var q ACRequest
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&q); err != nil {
+	if err := rest.Decode(r.Body, &q); err != nil {
 		fail(w, 400, err)
 		return
 	}

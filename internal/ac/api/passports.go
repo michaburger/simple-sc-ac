@@ -11,6 +11,7 @@ import (
 
 	"github.com/michaburger/simple-sc-ac/internal/ac/passport"
 	"github.com/michaburger/simple-sc-ac/internal/ac/store"
+	"github.com/michaburger/simple-sc-ac/internal/common/rest"
 )
 
 // maxPassportFile is the largest passport file the API takes.
@@ -124,9 +125,7 @@ func (a *API) listPassportKeys(w http.ResponseWriter, _ *http.Request) {
 // leaves the AC again.
 func (a *API) addPassportKey(w http.ResponseWriter, r *http.Request) {
 	var q PassportKeyRequest
-	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&q); err != nil {
+	if err := rest.Decode(io.LimitReader(r.Body, 1<<20), &q); err != nil {
 		fail(w, 400, err)
 		return
 	}

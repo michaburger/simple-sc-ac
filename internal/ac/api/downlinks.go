@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -10,6 +9,7 @@ import (
 	"github.com/michaburger/simple-sc-ac/internal/ac/node"
 	"github.com/michaburger/simple-sc-ac/internal/ac/scclient"
 	"github.com/michaburger/simple-sc-ac/internal/ac/store"
+	"github.com/michaburger/simple-sc-ac/internal/common/rest"
 )
 
 // queueDownlink takes a downlink for an end-point. "data" is a short form for one payload.
@@ -18,9 +18,7 @@ func (a *API) queueDownlink(w http.ResponseWriter, r *http.Request) {
 		store.DownlinkRequest
 		Data string `json:"data"`
 	}
-	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&q); err != nil {
+	if err := rest.Decode(io.LimitReader(r.Body, 1<<20), &q); err != nil {
 		fail(w, 400, err)
 		return
 	}
@@ -48,10 +46,7 @@ func (a *API) queueDownlink(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) listDownlinks(w http.ResponseWriter, r *http.Request) {
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	if limit <= 0 || limit > 1000 {
-		limit = 50
-	}
+	limit := rest.Limit(r)
 	ep := r.URL.Query().Get("ep")
 	if v := r.PathValue("eui"); v != "" {
 		ep = v
@@ -87,10 +82,7 @@ func (a *API) revokeDownlink(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) dlReports(w http.ResponseWriter, r *http.Request) {
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	if limit <= 0 || limit > 1000 {
-		limit = 50
-	}
+	limit := rest.Limit(r)
 	l, err := a.Store.DLReports(r.PathValue("eui"), limit)
 	if err != nil {
 		fail(w, 500, err)

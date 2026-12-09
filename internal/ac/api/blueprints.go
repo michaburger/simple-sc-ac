@@ -100,9 +100,7 @@ func (a *API) decodeBlueprint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var q DecodeRequest
-	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&q); err != nil {
+	if err := rest.Decode(io.LimitReader(r.Body, 1<<20), &q); err != nil {
 		fail(w, 400, err)
 		return
 	}
@@ -137,9 +135,7 @@ func (a *API) setEndPointBlueprint(w http.ResponseWriter, r *http.Request) {
 	var q struct {
 		Blueprint string `json:"blueprint"`
 	}
-	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<16))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&q); err != nil {
+	if err := rest.Decode(io.LimitReader(r.Body, 1<<16), &q); err != nil {
 		fail(w, 400, err)
 		return
 	}
