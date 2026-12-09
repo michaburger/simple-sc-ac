@@ -33,7 +33,8 @@ End-point ~~radio~~> Base station ──BSSCI──> simple-sc ──SCACI──
   revoke, acknowledgements and reception reports.
 - An optional MQTT output in the form of the earlier Fraunhofer Application Center, for
   existing integrations.
-- After a lost connection, base stations and Application Centers resume their session.
+- After a lost connection or a restart of simple-sc, base stations and Application
+  Centers resume their session.
 - Local REST interfaces on both programs.
 - `simple-status`, a read-only status page with login for both programs.
 - A balena release: Service Center, Application Center, status page and MQTT broker on a

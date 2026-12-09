@@ -46,7 +46,7 @@ listen = "127.0.0.1:8107"
 | `mode` | `SSCAC_BSSCI_MODE` | `lenient` | `lenient` accepts small deviations from the specification and logs them, `strict` refuses them |
 | `response_timeout` | `SSCAC_BSSCI_RESPONSE_TIMEOUT` | `5s` | How long to wait for an answer |
 | `idle_ping` | `SSCAC_BSSCI_IDLE_PING` | `10s` | Ping after this much silence, `0s` off |
-| `session_retention` | `SSCAC_BSSCI_SESSION_RETENTION` | `48h` | How long a lost session is kept, so that the base station can resume it. A negative value turns resume off |
+| `session_retention` | `SSCAC_BSSCI_SESSION_RETENTION` | `48h` | How long a lost session is kept, so that the base station can resume it, also after a restart of simple-sc. A negative value turns resume off |
 | `status_interval` | `SSCAC_BSSCI_STATUS_INTERVAL` | `60s` | How often to ask base stations for their status, `0s` off |
 | `dedup_window` | `SSCAC_BSSCI_DEDUP_WINDOW` | `500ms` | Receptions of the same uplink within this time are merged |
 
@@ -61,7 +61,7 @@ Durations are written like `500ms`, `10s`, `5m`.
 | `mode` | `SSCAC_SCACI_MODE` | `strict` | `strict` refuses messages that do not match the specification, `lenient` logs them |
 | `response_timeout` | `SSCAC_SCACI_RESPONSE_TIMEOUT` | `5s` | How long to wait for an answer |
 | `idle_ping` | `SSCAC_SCACI_IDLE_PING` | `10s` | Ping after this much silence |
-| `session_retention` | `SSCAC_SCACI_SESSION_RETENTION` | `48h` | How long a lost session is kept, so that the Application Center can resume it. A negative value turns resume off |
+| `session_retention` | `SSCAC_SCACI_SESSION_RETENTION` | `48h` | How long a lost session is kept, so that the Application Center can resume it, also after a restart of simple-sc. A negative value turns resume off |
 | `buffer_age` | `SSCAC_SCACI_BUFFER_AGE` | `24h` | Uplinks for an offline Application Center are kept this long |
 | `buffer_max` | `SSCAC_SCACI_BUFFER_MAX` | `10000` | and at most this many per Application Center |
 
