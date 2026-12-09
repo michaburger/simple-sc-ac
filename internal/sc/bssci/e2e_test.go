@@ -48,6 +48,7 @@ type lab struct {
 	dir    string
 	trace  *trace.Memory
 	cancel context.CancelFunc
+	served chan struct{} // closed when Serve returned
 }
 
 func newLab(t *testing.T, policy version.Policy, unknown string) *lab {
@@ -93,7 +94,8 @@ func newLabWith(t *testing.T, policy version.Policy, unknown string, events Even
 	l.addr = ln.Addr().String()
 	ctx, cancel := context.WithCancel(context.Background())
 	l.cancel = cancel
-	go func() { _ = l.srv.Serve(ctx, tls.NewListener(ln, l.srv.cfg.TLS)) }()
+	l.served = make(chan struct{})
+	go func() { _ = l.srv.Serve(ctx, tls.NewListener(ln, l.srv.cfg.TLS)); close(l.served) }()
 	t.Cleanup(cancel)
 	return l
 }

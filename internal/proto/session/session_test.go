@@ -1,6 +1,8 @@
 package session
 
 import (
+	"bytes"
+	"math"
 	"testing"
 	"time"
 )
@@ -48,5 +50,61 @@ func TestConnectFields(t *testing.T) {
 	f, _ = ConnectFields(prev, "snBsUuid", "snBsOpId", "snScOpId")
 	if f["snBsOpId"] != int64(3) || f["snScOpId"] != int64(-3) {
 		t.Fatalf("resume %v", f)
+	}
+}
+
+type memStore struct {
+	rows map[string]State
+	puts int
+}
+
+func (m *memStore) PutSession(peer string, st State, _ time.Time) error {
+	m.rows[peer] = st
+	m.puts++
+	return nil
+}
+
+func (m *memStore) DeleteSession(peer string) error { delete(m.rows, peer); return nil }
+
+// A retained session goes to the store at Keep, leaves it at Take, and comes back with
+// Load after a restart. Expired and unusable entries are dropped.
+func TestStoreAndLoad(t *testing.T) {
+	peer := NewUUID()
+	st := State{OwnUUID: NewUUID(), PeerUUID: peer, Version: "1.0.0", NextOwn: -5, LastPeer: 7, PeerSeen: true}
+	ms := &memStore{rows: map[string]State{}}
+	r := Retained{Retention: time.Hour, Store: ms}
+	r.Keep("bs", st)
+	if ms.puts != 1 || len(ms.rows) != 1 {
+		t.Fatalf("store after Keep: %+v", ms)
+	}
+
+	// restart: a new Retained loads what the store has
+	r2 := Retained{Retention: time.Hour, Store: ms}
+	bad := st
+	bad.OwnUUID = []byte{1, 2}
+	wrapped := st
+	wrapped.NextOwn = math.MinInt64
+	n, dropped := r2.Load([]Stored{
+		{Peer: "bs", State: ms.rows["bs"], Lost: time.Now()},
+		{Peer: "old", State: st, Lost: time.Now().Add(-2 * time.Hour)},
+		{Peer: "bad", State: bad, Lost: time.Now()},
+		{Peer: "wrap", State: wrapped, Lost: time.Now()},
+	})
+	if n != 1 || len(dropped) != 3 {
+		t.Fatalf("Load: %d loaded, dropped %v", n, dropped)
+	}
+	got, ok := r2.Take("bs", Request{PeerUUID: peer, Version: "1.0.0", PeerOpID: i64(7), KnownOwnOpID: i64(-4)})
+	if !ok || got.NextOwn != -5 || !bytes.Equal(got.OwnUUID, st.OwnUUID) {
+		t.Fatalf("resume after restart: %v %+v", ok, got)
+	}
+	if len(ms.rows) != 0 {
+		t.Fatalf("store after Take: %v", ms.rows)
+	}
+
+	// with resume off nothing is loaded and the store is emptied
+	ms.rows["bs"] = st
+	off := Retained{Retention: -1, Store: ms}
+	if n, _ := off.Load([]Stored{{Peer: "bs", State: st, Lost: time.Now()}}); n != 0 || len(ms.rows) != 0 {
+		t.Fatalf("resume off: %d loaded, store %v", n, ms.rows)
 	}
 }

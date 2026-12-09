@@ -149,8 +149,9 @@ curl localhost:8107/api/usage
 ```
 
 When only the connection was lost, simple-ac resumes the session. The field `resumed` in
-`GET /api/servicecenters` shows it. After `simple-ac` stops, the next session is a new
-one. Either way simple-ac registers its end-points again, and simple-sc keeps their
+`GET /api/servicecenters` shows it. This also works after simple-sc restarts normally:
+simple-sc stores the session and the uplinks that were still on their way. After
+`simple-ac` stops, the next session is a new one. Either way simple-ac registers its end-points again, and simple-sc keeps their
 attachment when nothing changed.
 
 ## Lock an Application Center out

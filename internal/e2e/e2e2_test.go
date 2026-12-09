@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/michaburger/simple-sc-ac/internal/common/onboard"
 	"github.com/michaburger/simple-sc-ac/internal/proto/engine"
 	"github.com/michaburger/simple-sc-ac/internal/proto/schema"
+	"github.com/michaburger/simple-sc-ac/internal/proto/trace"
 	"github.com/michaburger/simple-sc-ac/internal/proto/version"
 	"github.com/michaburger/simple-sc-ac/internal/sc/bssci"
 	"github.com/michaburger/simple-sc-ac/internal/sc/registry"
@@ -49,6 +51,9 @@ type sc struct {
 	scaci          *scaci.Server
 	bsAddr, acAddr string
 	set            *schema.Set
+	trace          *trace.Memory // both interfaces, kept across a restart
+	stop           context.CancelFunc
+	served         sync.WaitGroup // BSSCI and SCACI Serve
 }
 
 func startSC(t *testing.T) *sc {
@@ -58,7 +63,7 @@ func startSC(t *testing.T) *sc {
 
 func startSCEUI(t *testing.T, eui idt.EUI64) *sc {
 	t.Helper()
-	s := &sc{dir: t.TempDir(), eui: eui}
+	s := &sc{dir: t.TempDir(), eui: eui, trace: &trace.Memory{}}
 	var err error
 	s.set, err = schema.Load(schemas.FS)
 	if err != nil {
@@ -68,16 +73,29 @@ func startSCEUI(t *testing.T, eui idt.EUI64) *sc {
 	if _, err := s.ca.Issue(s.dir, labca.Request{Name: "sc", Server: true, Hosts: []string{"127.0.0.1"}}); err != nil {
 		t.Fatal(err)
 	}
+	s.run(t)
+	return s
+}
+
+// run opens the registry and starts both servers, on the addresses of an earlier run
+// when there was one.
+func (s *sc) run(t *testing.T) {
+	t.Helper()
 	cert, _ := tls.LoadX509KeyPair(filepath.Join(s.dir, "sc.pem"), filepath.Join(s.dir, "sc.key"))
 	tc := &tls.Config{Certificates: []tls.Certificate{cert}, ClientCAs: s.ca.Pool(), ClientAuth: tls.RequireAndVerifyClientCert, MinVersion: tls.VersionTLS12}
-	s.reg, _ = registry.Open(filepath.Join(s.dir, "sc.sqlite"))
-	t.Cleanup(func() { s.reg.Close() })
-	s.scaci, err = scaci.New(scaci.Config{SCEui: s.eui, Schemas: s.set, Registry: s.reg, Log: logger(), TLS: tc,
+	var err error
+	s.reg, err = registry.Open(filepath.Join(s.dir, "sc.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := s.reg
+	t.Cleanup(func() { reg.Close() })
+	s.scaci, err = scaci.New(scaci.Config{SCEui: s.eui, Schemas: s.set, Registry: s.reg, Log: logger(), TLS: tc, Trace: s.trace,
 		Policy: version.Follow, Mode: engine.Strict, ResponseTimeout: 2 * time.Second, BufferAge: time.Hour, BufferMax: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.bssci, err = bssci.New(bssci.Config{SCEui: s.eui, Schemas: s.set, Registry: s.reg, Log: logger(), TLS: tc,
+	s.bssci, err = bssci.New(bssci.Config{SCEui: s.eui, Schemas: s.set, Registry: s.reg, Log: logger(), TLS: tc, Trace: s.trace,
 		Policy: version.Follow, Mode: engine.Lenient, Unknown: "accept", ResponseTimeout: 2 * time.Second,
 		DedupWindow: 200 * time.Millisecond, StatusInterval: time.Hour, Events: s.scaci})
 	if err != nil {
@@ -85,19 +103,22 @@ func startSCEUI(t *testing.T, eui idt.EUI64) *sc {
 	}
 	s.scaci.SetBSSCI(s.bssci)
 	ctx, cancel := context.WithCancel(context.Background())
+	s.stop = cancel
 	t.Cleanup(cancel)
 	for _, l := range []struct {
 		addr  *string
 		serve func(context.Context, net.Listener) error
 	}{{&s.bsAddr, s.bssci.Serve}, {&s.acAddr, s.scaci.Serve}} {
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
+		addr := *l.addr
+		if addr == "" {
+			addr = "127.0.0.1:0"
 		}
+		var ln net.Listener
+		waitFor(t, "listen on "+addr, func() bool { ln, err = net.Listen("tcp", addr); return err == nil })
 		*l.addr = ln.Addr().String()
-		go l.serve(ctx, tls.NewListener(ln, tc))
+		s.served.Add(1)
+		go func() { defer s.served.Done(); _ = l.serve(ctx, tls.NewListener(ln, tc)) }()
 	}
-	return s
 }
 
 type ac struct {

@@ -114,6 +114,11 @@ starts over: simple-sc sends all attached end-points again and drops the downlin
 were waiting at the base station. A base station that disconnects without asking to keep
 the session starts over next time.
 
+The kept sessions are stored in `sc.sqlite`, so a base station can also resume after
+simple-sc restarts, for example after a container update. Stop simple-sc normally
+(`SIGTERM`, `docker stop`): it then writes the sessions before it exits. After a crash or
+a power loss the base stations start a new session.
+
 ## Adding end-points
 
 End-points have to be known to simple-sc before they can attach. Add each with its EUI

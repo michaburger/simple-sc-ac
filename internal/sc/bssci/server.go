@@ -136,14 +136,21 @@ func New(cfg Config) (*Server, error) {
 	s := &Server{cfg: cfg, versions: vs, mem: version.NewMemory(), sessions: map[string]*Session{}, attaches: map[string]attachClaim{},
 		detaches: map[string]attachClaim{}, replayWarn: map[string]time.Time{}}
 	s.retained.Retention = cfg.SessionRetention
+	cfg.Registry.RetainedSessions(Interface).Attach(&s.retained, cfg.Log)
 	s.dedup = newDedup(cfg.DedupWindow, s.storeUplink)
 	return s, nil
 }
 
-// Serve accepts connections on ln until ctx ends.
+// Serve accepts connections on ln until ctx ends. It returns after every session has
+// ended, so that the retained sessions are written before the registry is closed.
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	go func() { <-ctx.Done(); ln.Close() }()
 	_ = s.cfg.Registry.ResetConnections()
+	var wg sync.WaitGroup
+	defer func() {
+		wg.Wait()
+		s.dedup.flushAll() // no session left: store what waits in the deduplication window
+	}()
 	for {
 		c, err := ln.Accept()
 		if err != nil {
@@ -152,7 +159,8 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 			}
 			return err
 		}
-		go s.handle(ctx, c)
+		wg.Add(1)
+		go func() { defer wg.Done(); s.handle(ctx, c) }()
 	}
 }
 
@@ -388,8 +396,29 @@ func (s *Server) retain(sess *Session) {
 		return
 	}
 	next, last, seen := sess.eng.IDs()
+	if r := sess.resume; r != nil && r.PeerSeen && (!seen || last < r.LastPeer) {
+		last, seen = r.LastPeer, true // nothing new from the base station since the resume
+	}
 	s.retained.Keep(sess.BSEui, session.State{OwnUUID: sess.scUuid, PeerUUID: sess.bsUuid, Version: sess.Version,
 		NextOwn: next, LastPeer: last, PeerSeen: seen})
+}
+
+// flushAll stores every uplink that is still in its deduplication window, at shutdown, so
+// that it is not lost when the registry closes.
+func (d *dedup) flushAll() {
+	d.mu.Lock()
+	var due []registry.Uplink
+	for _, e := range d.order {
+		if u, ok := d.open[e.key]; ok {
+			due = append(due, *u)
+			delete(d.open, e.key)
+		}
+	}
+	d.order = nil
+	d.mu.Unlock()
+	for _, u := range due {
+		d.flush(u)
+	}
 }
 
 func optInt(v any) *int64 {
