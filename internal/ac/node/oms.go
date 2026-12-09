@@ -53,10 +53,22 @@ func (n *Node) SetDecoder(eui string, d store.Decoder) error {
 	return nil
 }
 
+// FormatOMS is the uplink format (MPF) of OMS over mioty, OMS-TR08 §4.3: the payload
+// starts with the one-byte MBAL-CL, then the wireless M-Bus transport layer (CI-field).
+const FormatOMS = 0x83
+
 // DecodeOMS decodes a wireless M-Bus / OMS telegram with the key and address of d. The
 // values are the data records by name, and "meter" with the address and the header of
-// the telegram.
-func DecodeOMS(payload []byte, d store.Decoder) (*blueprint.Decoded, error) {
+// the telegram. With format FormatOMS the first byte is the MBAL-CL: it is removed before
+// decoding and returned as "mbal" in "meter" (hex). Other formats start at the CI-field.
+func DecodeOMS(payload []byte, format int64, d store.Decoder) (*blueprint.Decoded, error) {
+	mbal := -1
+	if format == FormatOMS {
+		if len(payload) < 2 {
+			return nil, fmt.Errorf("oms: format 0x83 needs the MBAL-CL byte and a telegram, got %d bytes", len(payload))
+		}
+		mbal, payload = int(payload[0]), payload[1:]
+	}
 	opt := oms.Options{}
 	if d.OMSKey != "" {
 		k, err := hex.DecodeString(d.OMSKey)
@@ -77,6 +89,9 @@ func DecodeOMS(payload []byte, d store.Decoder) (*blueprint.Decoded, error) {
 		return nil, err
 	}
 	meter := map[string]any{"ci": fmt.Sprintf("%02X", t.CI), "securityMode": t.SecurityMode}
+	if mbal >= 0 {
+		meter["mbal"] = fmt.Sprintf("%02X", mbal)
+	}
 	if t.Meter != nil {
 		meter["address"] = t.Meter.String()
 		meter["id"] = fmt.Sprintf("%08X", t.Meter.ID)
@@ -123,8 +138,8 @@ func label(r oms.Record) string {
 
 // decodeOMS decodes a stored uplink with the OMS decoder of its end-point and stores the
 // values or the reason it failed. The key is never logged.
-func (n *Node) decodeOMS(id int64, ep store.EndPoint, d store.Decoder, data []byte) *blueprint.Decoded {
-	dec, err := DecodeOMS(data, d)
+func (n *Node) decodeOMS(id int64, ep store.EndPoint, d store.Decoder, format int64, data []byte) *blueprint.Decoded {
+	dec, err := DecodeOMS(data, format, d)
 	if err != nil {
 		n.cfg.Log.Warn("uplink not decoded", "epEui", ep.EUI, "decoder", "oms", "err", err)
 		_ = n.cfg.Store.SetDecoded(id, "", err.Error())

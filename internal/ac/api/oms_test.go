@@ -105,3 +105,51 @@ func TestOMSDecoder(t *testing.T) {
 		t.Fatal("a key is in the log")
 	}
 }
+
+// OMS over mioty (OMS-TR08): uplink format 0x83, the payload starts with the MBAL-CL.
+// An installation telegram of a reading head without meter, unencrypted.
+const omsTR08 = "067AFF0000002F2F04FD3CC201000002FF01000102FF02480002FD971D000002FF17000002FF031083"
+
+func TestOMSFormat83(t *testing.T) {
+	srv, st, n := newAC(t, node.Config{})
+	base := srv.URL + "/api/"
+	code, body := do(t, "POST", base+"oms/decode", "", `{"payload":"`+omsTR08+`","format":131}`)
+	if code != 200 || !strings.Contains(body, `"mbal": "06"`) || !strings.Contains(body, `"ci": "7A"`) || !strings.Contains(body, `"accessNumber": 255`) {
+		t.Fatalf("%d %s", code, body)
+	}
+	if !strings.Contains(body, "450") {
+		t.Fatalf("period of normal data transmission: %s", body)
+	}
+	if code, body := do(t, "POST", base+"oms/decode", "", `{"payload":"`+omsTR08+`"}`); code != 422 || !strings.Contains(body, "CI-field 06") {
+		t.Fatalf("without format: %d %s", code, body)
+	}
+	if code, _ := do(t, "POST", base+"oms/decode", "", `{"payload":"06","format":131}`); code != 422 {
+		t.Fatalf("MBAL-CL only: %d", code)
+	}
+
+	// Stored before the end-point had its decoder, decoded again afterwards.
+	const ep = "02-00-00-00-00-00-00-08"
+	if code, b := do(t, "POST", base+"endpoints", "", `{"epEui":"`+ep+`","nwkKey":"000102030405060708090A0B0C0D0E0F","class":"z","preAttach":true,"shAddr":"0008"}`); code != 201 {
+		t.Fatalf("%d %s", code, b)
+	}
+	data, _ := hex.DecodeString(omsTR08)
+	n.Uplink("lab", map[string]any{"epEui": uint64(0x0200000000000008), "packetCnt": uint64(1), "format": uint64(0x83), "userData": data, "baseStations": []any{}})
+	n.Uplink("lab", map[string]any{"epEui": uint64(0x0200000000000008), "packetCnt": uint64(2), "format": uint64(0x83), "userData": []byte{}, "baseStations": []any{}})
+	if ups, _ := st.Uplinks(ep, 2); len(ups) != 2 || ups[1].Values != nil || ups[0].Note != "empty payload" {
+		t.Fatalf("%+v", ups)
+	}
+	if code, b := do(t, "PUT", base+"endpoints/"+ep+"/decoder", "", `{"decoder":"oms"}`); code != 200 {
+		t.Fatalf("%d %s", code, b)
+	}
+	code, body = do(t, "POST", base+"endpoints/"+ep+"/redecode", "", "")
+	if code != 200 || !strings.Contains(body, `"uplinks": 2`) || !strings.Contains(body, `"decoded": 1`) || !strings.Contains(body, `"skipped": 1`) {
+		t.Fatalf("redecode: %d %s", code, body)
+	}
+	ups, _ := st.Uplinks(ep, 2)
+	if !strings.Contains(string(ups[1].Values), `"mbal":"06"`) || ups[1].DecodeError != "" || ups[0].DecodeError != "" {
+		t.Fatalf("%+v", ups)
+	}
+	if code, _ := do(t, "POST", base+"endpoints/02-00-00-00-00-00-00-99/redecode", "", ""); code != 404 {
+		t.Fatal(code)
+	}
+}

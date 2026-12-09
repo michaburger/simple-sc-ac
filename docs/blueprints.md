@@ -62,5 +62,29 @@ Every uplink of the end-point is then decoded with the format number the uplink 
 `GET /api/uplinks` shows the `values`, or a `decodeError` if the payload does not fit the
 blueprint.
 
+An uplink with an empty payload is not decoded. It shows `"note": "empty payload"`, or
+`"note": "detach"` when it is the detach message of the end-point.
+
+## Decode stored uplinks again
+
+Stored uplinks keep the values of the blueprint they were decoded with. After you
+replace a blueprint, decode them again:
+
+```sh
+curl -X POST localhost:8108/api/blueprints/70B3D56770000000/redecode
+curl -X POST localhost:8108/api/endpoints/02-00-00-00-00-00-00-01/redecode
+```
+
+The first decodes the uplinks of all end-points with this blueprint, the second those of
+one end-point, with its blueprint or its [OMS decoder](oms.md). Each uplink gets the new
+`values` or a `decodeError`. The answer counts them:
+
+```json
+{ "endPoints": 1, "uplinks": 120, "decoded": 118, "failed": 1, "skipped": 1 }
+```
+
+`skipped` are uplinks with an empty payload, or of an end-point without blueprint and
+decoder.
+
 For wireless M-Bus and OMS meter telegrams, use the [OMS decoder](oms.md) instead of a
 blueprint.

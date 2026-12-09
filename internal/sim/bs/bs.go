@@ -252,6 +252,7 @@ type EndPoint struct {
 	AttachCnt uint32
 	PacketCnt uint32
 	DlOpen    bool // uplinks open a downlink window
+	MissDL    bool // the end-point misses the downlinks sent to it: the next uplink has dlAck false
 	ackNext   bool // the next uplink acknowledges the downlink of the last window
 }
 

@@ -85,10 +85,14 @@ type AC struct {
 	// DedupWindow is how long an uplink of an end-point registered at several Service
 	// Centers waits for the same uplink from the others.
 	DedupWindow time.Duration `toml:"dedup_window"`
-	Admin       Admin         `toml:"admin"`
-	Passport    Passport      `toml:"passport"`
-	Blueprint   Blueprint     `toml:"blueprint"`
-	LegacyMQTT  LegacyMQTT    `toml:"legacy_mqtt"`
+	// DLMaxBytes is the largest downlink user data simple-ac takes, in bytes. Larger ones
+	// are refused before they reach the Service Center. 200 is the limit of common base
+	// stations.
+	DLMaxBytes int        `toml:"dl_max_bytes"`
+	Admin      Admin      `toml:"admin"`
+	Passport   Passport   `toml:"passport"`
+	Blueprint  Blueprint  `toml:"blueprint"`
+	LegacyMQTT LegacyMQTT `toml:"legacy_mqtt"`
 }
 
 // LegacyMQTT is the optional MQTT output in the form of the earlier Fraunhofer
@@ -179,7 +183,7 @@ func DefaultSC() SC {
 
 // DefaultAC returns the defaults of simple-ac.
 func DefaultAC() AC {
-	return AC{Common: Common{LogLevel: "info"}, ResponseTimeout: 5 * time.Second, IdlePing: 10 * time.Second, DedupWindow: 500 * time.Millisecond, Admin: Admin{Listen: "127.0.0.1:8108"},
+	return AC{Common: Common{LogLevel: "info"}, ResponseTimeout: 5 * time.Second, IdlePing: 10 * time.Second, DedupWindow: 500 * time.Millisecond, DLMaxBytes: 200, Admin: Admin{Listen: "127.0.0.1:8108"},
 		LegacyMQTT: LegacyMQTT{Broker: "mqtt://localhost:1883", TopicEUI: "00-00-00-00-00-00-00-00", AcceptRegister: true, AcceptDownlink: true}}
 }
 

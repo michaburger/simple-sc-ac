@@ -43,9 +43,11 @@ func (a *API) setEndPointDecoder(w http.ResponseWriter, r *http.Request) {
 }
 
 // OMSDecodeRequest is the body of POST /api/oms/decode. With epEui the key and address of
-// that end-point are used, unless the request has its own.
+// that end-point are used, unless the request has its own. Format is the uplink format:
+// with 131 (0x83, OMS over mioty) the payload starts with the MBAL-CL byte.
 type OMSDecodeRequest struct {
 	Payload    string `json:"payload"`
+	Format     int64  `json:"format,omitempty"`
 	EPEui      string `json:"epEui,omitempty"`
 	OMSKey     string `json:"omsKey,omitempty"`
 	OMSAddress string `json:"omsAddress,omitempty"`
@@ -85,7 +87,11 @@ func (a *API) decodeOMS(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err)
 		return
 	}
-	out, err := node.DecodeOMS(payload, d)
+	if q.Format < 0 || q.Format > 255 {
+		fail(w, 400, errors.New("format: want 0 to 255"))
+		return
+	}
+	out, err := node.DecodeOMS(payload, q.Format, d)
 	if err != nil {
 		reply(w, 422, map[string]any{"ok": false, "error": err.Error()})
 		return

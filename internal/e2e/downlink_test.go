@@ -85,7 +85,8 @@ func TestDownlinkClassA(t *testing.T) {
 				t.Fatalf("sent %+v", sent)
 			}
 
-			// the next uplink acknowledges it: dlRxAck on 1.1 (BSSCI 1.0 has none)
+			// the next uplink acknowledges it: dlAck in the uplink, and dlRxAck on 1.1
+			// (BSSCI 1.0 has none). The first one sets the state, the second changes nothing.
 			ep.DlOpen = false
 			up()
 			if ver == "1.1.0" {
@@ -94,6 +95,18 @@ func TestDownlinkClassA(t *testing.T) {
 				if l[0].Command != "dlRxAck" || l[0].Report["dlClass"] != "a" || l[0].Report["dlPacketCnt"] == nil {
 					t.Fatalf("dlRxAck %+v", l[0])
 				}
+			}
+			waitFor(t, "uplink 3 at the AC", func() bool { u, _ := a.store.Uplinks(eui, 1); return len(u) == 1 && u[0].PacketCnt == 3 })
+			if u, _ := a.store.Uplinks(eui, 1); u[0].DlAck == nil || !*u[0].DlAck || u[0].DlOpen == nil || *u[0].DlOpen {
+				t.Fatalf("uplink flags %+v", u[0])
+			}
+			acked := dlState(t, a, d.ID)
+			if acked.State != "acknowledged" || acked.Ack == nil || acked.Ack.PacketCnt != 3 {
+				t.Fatalf("acknowledgement %+v %+v", acked, acked.Ack)
+			}
+			time.Sleep(200 * time.Millisecond)
+			if again := dlState(t, a, d.ID); again.UpdatedNs != acked.UpdatedNs || *again.Ack != *acked.Ack {
+				t.Fatalf("state changed twice: %+v then %+v", acked.Ack, again.Ack)
 			}
 
 			// revoke a queued downlink
@@ -128,13 +141,17 @@ func TestDownlinkClassA(t *testing.T) {
 			}
 			up()
 			waitFor(t, "held downlink queued", func() bool { return dlState(t, a, d4.ID).State == "queued" })
+			waitFor(t, "counter dependent downlink acknowledged", func() bool { return dlState(t, a, d3.ID).State == "acknowledged" })
+			ep.MissDL = true // the end-point misses d4: the next uplink has dlAck false
 			up()
 			waitFor(t, "held downlink sent", func() bool { return dlState(t, a, d4.ID).State == "sent" })
+			ep.MissDL = false
 
 			// a counter that lies behind expires in the next window
 			d5, _ := a.node.QueueDownlink(ctx, eui, acstore.DownlinkRequest{UserData: []string{"C1"}, PacketCnt: []uint64{1}, Presched: true})
 			up()
 			waitFor(t, "counter behind expired", func() bool { return dlState(t, a, d5.ID).State == "expired" })
+			waitFor(t, "missed downlink unacknowledged", func() bool { return dlState(t, a, d4.ID).State == "unacknowledged" })
 
 			// no window within the expiry time
 			ep.DlOpen = false
@@ -153,6 +170,51 @@ func TestDownlinkClassA(t *testing.T) {
 			l, _ := a.store.DLReports(eui, 1)
 			if l[0].Report["dlClass"] != "a" || l[0].Report["dlRxSnr"] == nil {
 				t.Fatalf("dlRxStat %+v", l[0])
+			}
+
+			// an attach in between: the first uplink of the new session has the counter
+			// that would acknowledge the old downlink, and dlAck true, but no match
+			ep.DlOpen = true
+			d7, _ := a.node.QueueDownlink(ctx, eui, acstore.DownlinkRequest{UserData: []string{"D7"}, Presched: true})
+			up()
+			waitFor(t, "downlink before the attach sent", func() bool { return dlState(t, a, d7.ID).State == "sent" })
+			window, _ := dlState(t, a, d7.ID).Result["packetCnt"].(float64)
+			ep.DlOpen = false
+			if _, err := b.Attach(ctx, ep, 9, -80); err != nil {
+				t.Fatal(err)
+			}
+			waitFor(t, "attach at the AC", func() bool {
+				st, _ := a.store.StateOf(eui)
+				return st.AttachCnt != nil && *st.AttachCnt == 2 && st.LastPacketCnt == -1
+			})
+			ep.PacketCnt = uint32(window)
+			up()
+			waitFor(t, "first uplink of the new session", func() bool {
+				u, _ := a.store.Uplinks(eui, 1)
+				return len(u) == 1 && u[0].PacketCnt == int64(window)+1 && u[0].DlAck != nil && *u[0].DlAck
+			})
+			if ver == "1.1.0" {
+				waitFor(t, "its dlRxAck", func() bool {
+					l, _ := a.store.DLReports(eui, 1)
+					return len(l) == 1 && l[0].Command == "dlRxAck" && l[0].Report["dlPacketCnt"] == window
+				})
+			}
+			time.Sleep(200 * time.Millisecond)
+			if d := dlState(t, a, d7.ID); d.State != "sent" {
+				t.Fatalf("downlink of the old session: %s %+v", d.State, d.Ack)
+			}
+
+			// an empty payload is stored with a note and not decoded
+			ep.PacketCnt++
+			if err := b.Uplink(ctx, ep, ep.PacketCnt, nil, 9, -80); err != nil {
+				t.Fatal(err)
+			}
+			waitFor(t, "empty uplink at the AC", func() bool {
+				u, _ := a.store.Uplinks(eui, 1)
+				return len(u) == 1 && u[0].PacketCnt == int64(ep.PacketCnt)
+			})
+			if u, _ := a.store.Uplinks(eui, 1); u[0].Note != "empty payload" || u[0].DecodeError != "" || u[0].Payload != "" {
+				t.Fatalf("empty uplink %+v", u[0])
 			}
 		})
 	}
