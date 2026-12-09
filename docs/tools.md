@@ -37,6 +37,52 @@ Things to try:
 - `-dl-open` with a few uplinks, and queue a downlink at simple-ac meanwhile.
 - With the default `pending` mode, a new `-eui` gets no attach until you accept it.
 
+### Load test
+
+With `-endpoints`, `sim-bs` measures how many uplinks your simple-sc and simple-ac take.
+It generates that many class z end-points with fresh random keys, adds them to simple-ac
+over its REST interface as pre-attached end-points (simple-ac registers them at
+simple-sc), then sends uplinks of all of them in turn at a fixed rate.
+
+```sh
+./bin/sim-bs -endpoints 1000 -rate 50 -duration 30s -ac-api http://localhost:8108 -cleanup
+```
+
+At the end it prints a summary like this:
+
+```text
+registered 1000 end-points 02-00-00-00-00-20-00-00 to 02-00-00-00-00-20-03-E7 at http://localhost:8108 in 1.4s
+sending 50.0 uplinks/s for 30s
+sent 1500, accepted 1500, errors 0, 50.0 uplinks/s over 29.981s, Service Center answer p50 740µs p95 1.72ms p99 2.53ms max 29.77ms
+```
+
+"Accepted" counts the uplinks simple-sc answered without error. The answer time is the
+time from sending an uplink to the answer of simple-sc, before simple-sc passes the uplink
+on to simple-ac. To see that every uplink reached simple-ac, compare the counter
+`uplinks_delivered` in `GET /api/usage` of simple-sc before and after the run.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `-endpoints` | `0` | Number of generated end-points. 0: no load test, the end-points come from `-ep` and `-ep-file` |
+| `-ep-first` | `02-00-00-00-00-20-00-00` | EUI-64 of the first generated end-point, the others count up |
+| `-ac-api` | `http://localhost:8108` | REST interface of the simple-ac that adds the end-points |
+| `-rate` | `10` | Uplinks per second, over all end-points |
+| `-duration` | `1m` | How long uplinks are sent |
+| `-in-flight` | `64` | Most uplinks waiting for the answer of simple-sc. When it is reached, `sim-bs` falls behind the rate |
+| `-cleanup` | off | Remove the generated end-points from simple-ac at the end, 3 seconds after the last uplink |
+
+The end-points stay in simple-ac and simple-sc unless you give `-cleanup`. Choose an
+`-ep-first` range that none of your real end-points use. A run in one process, without
+network, is in the repository as a Go test:
+
+```sh
+SSCAC_LOAD=1 go test ./internal/e2e -run TestLoad -v
+```
+
+It takes `SSCAC_LOAD_ENDPOINTS` (default 1000), `SSCAC_LOAD_RATE` (50),
+`SSCAC_LOAD_SECONDS` (30) and `SSCAC_LOAD_BSSCI` (`1.1.0`), and prints how many uplinks
+reached simple-ac, how long they took, and how much the two database files grew.
+
 ## passport-gen, test passport files
 
 `passport-gen` makes [End-Point Passport](passports.md) files like a manufacturer

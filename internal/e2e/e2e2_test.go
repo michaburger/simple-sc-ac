@@ -54,6 +54,9 @@ type sc struct {
 	trace          *trace.Memory // both interfaces, kept across a restart
 	stop           context.CancelFunc
 	served         sync.WaitGroup // BSSCI and SCACI Serve
+	log            *slog.Logger   // nil: logger()
+	deliveryQueue  int            // 0: the default of scaci
+	bufferMax      int            // 0: 100
 }
 
 func startSC(t *testing.T) *sc {
@@ -63,7 +66,19 @@ func startSC(t *testing.T) *sc {
 
 func startSCEUI(t *testing.T, eui idt.EUI64) *sc {
 	t.Helper()
-	s := &sc{dir: t.TempDir(), eui: eui, trace: &trace.Memory{}}
+	return startSCWith(t, &sc{eui: eui})
+}
+
+// startSCWith starts the SC s, with its EUI and optionally log and deliveryQueue set.
+func startSCWith(t *testing.T, s *sc) *sc {
+	t.Helper()
+	s.dir, s.trace = t.TempDir(), &trace.Memory{}
+	if s.log == nil {
+		s.log = logger()
+	}
+	if s.bufferMax == 0 {
+		s.bufferMax = 100
+	}
 	var err error
 	s.set, err = schema.Load(schemas.FS)
 	if err != nil {
@@ -90,12 +105,13 @@ func (s *sc) run(t *testing.T) {
 	}
 	reg := s.reg
 	t.Cleanup(func() { reg.Close() })
-	s.scaci, err = scaci.New(scaci.Config{SCEui: s.eui, Schemas: s.set, Registry: s.reg, Log: logger(), TLS: tc, Trace: s.trace,
-		Policy: version.Follow, Mode: engine.Strict, ResponseTimeout: 2 * time.Second, BufferAge: time.Hour, BufferMax: 100})
+	s.scaci, err = scaci.New(scaci.Config{SCEui: s.eui, Schemas: s.set, Registry: s.reg, Log: s.log, TLS: tc, Trace: s.trace,
+		Policy: version.Follow, Mode: engine.Strict, ResponseTimeout: 2 * time.Second, BufferAge: time.Hour, BufferMax: s.bufferMax,
+		DeliveryQueue: s.deliveryQueue})
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.bssci, err = bssci.New(bssci.Config{SCEui: s.eui, Schemas: s.set, Registry: s.reg, Log: logger(), TLS: tc, Trace: s.trace,
+	s.bssci, err = bssci.New(bssci.Config{SCEui: s.eui, Schemas: s.set, Registry: s.reg, Log: s.log, TLS: tc, Trace: s.trace,
 		Policy: version.Follow, Mode: engine.Lenient, Unknown: "accept", ResponseTimeout: 2 * time.Second,
 		DedupWindow: 200 * time.Millisecond, StatusInterval: time.Hour, Events: s.scaci})
 	if err != nil {
@@ -163,6 +179,14 @@ func enrollInto(t *testing.T, s *sc, dir string, eui idt.EUI64, scName string) s
 
 func startAC(t *testing.T, s *sc, dir string, eui idt.EUI64) *ac {
 	t.Helper()
+	return startACWith(t, s, dir, eui, node.Config{DedupWindow: 300 * time.Millisecond})
+}
+
+// startACWith starts an AC with cfg, e.g. with passports and blueprints. Data folder,
+// EUI, schemas, store, log and response timeout are filled in. outs are added before
+// the AC connects.
+func startACWith(t *testing.T, s *sc, dir string, eui idt.EUI64, cfg node.Config, outs ...node.Output) *ac {
+	t.Helper()
 	a := &ac{dir: dir, eui: eui}
 	var err error
 	a.store, err = acstore.Open(filepath.Join(dir, "ac.sqlite"))
@@ -170,9 +194,13 @@ func startAC(t *testing.T, s *sc, dir string, eui idt.EUI64) *ac {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { a.store.Close() })
-	a.node, err = node.New(node.Config{DataDir: dir, ACEui: eui, Schemas: s.set, Store: a.store, Log: logger(), ResponseTimeout: 2 * time.Second, DedupWindow: 300 * time.Millisecond})
+	cfg.DataDir, cfg.ACEui, cfg.Schemas, cfg.Store, cfg.Log, cfg.ResponseTimeout = dir, eui, s.set, a.store, logger(), 2*time.Second
+	a.node, err = node.New(cfg)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, o := range outs {
+		a.node.AddOutput(o)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a.stop = cancel
