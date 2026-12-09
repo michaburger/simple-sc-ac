@@ -36,6 +36,13 @@ type Config struct {
 	// DLExpiry is how long a queued downlink waits for a window before it expires,
 	// default 5 minutes.
 	DLExpiry time.Duration
+	// RefuseCode is the error code sent when the SC answers con with a version the
+	// simulator does not speak, default EPROTONOSUPPORT (93). Some base stations send
+	// EOPNOTSUPP (95).
+	RefuseCode int64
+	// EqSnr, when set, is sent as eqSnr in every attach, uplink and detach, whatever the
+	// end-point and the snr, as some base stations do. Without it eqSnr is not sent.
+	EqSnr *float64
 }
 
 // Propagated is what the SC told this base station about an end-point.
@@ -131,7 +138,11 @@ func (b *BS) connect(ctx context.Context, prev *session.State) error {
 		}
 		av, err := version.Parse(answered)
 		if err != nil || !av.Compatible(b.req) {
-			return engine.Errorf(engine.EPROTONOSUPPORT, "sim-bs speaks %s only", b.cfg.Version)
+			code := b.cfg.RefuseCode
+			if code == 0 {
+				code = engine.EPROTONOSUPPORT
+			}
+			return engine.Errorf(code, "sim-bs speaks %s only", b.cfg.Version)
 		}
 		if r, _ := rsp["snResume"].(bool); r {
 			sc, _ := schema.AsBytes(rsp["snScUuid"])
@@ -277,7 +288,7 @@ func (b *BS) Attach(ctx context.Context, ep *EndPoint, snr, rssi float64) (Attac
 	rsp, err := b.eng.Call(ctx, "att", b.sch.Fit(op, schema.Init, map[string]any{
 		"epEui": uint64(ep.EUI), "rxTime": uint64(time.Now().UnixNano()), "attachCnt": uint64(ep.AttachCnt),
 		"snr": snr, "rssi": rssi, "nonce": nonce, "sign": sign[:], "dualChan": false, "repetition": false,
-		"wideCarrOff": false, "longBlkDist": false, "profile": "eu1",
+		"wideCarrOff": false, "longBlkDist": false, "profile": "eu1", "eqSnr": b.eqSnr(),
 	}))
 	if err != nil {
 		return AttachResult{}, err
@@ -298,7 +309,7 @@ func (b *BS) Uplink(ctx context.Context, ep *EndPoint, packetCnt uint32, data []
 	_, err := b.eng.Call(ctx, "ulData", b.sch.Fit(op, schema.Init, map[string]any{
 		"epEui": uint64(ep.EUI), "rxTime": uint64(time.Now().UnixNano()), "packetCnt": uint64(packetCnt),
 		"snr": snr, "rssi": rssi, "userData": data, "dlOpen": ep.DlOpen, "responseExp": false, "dlAck": ack,
-		"profile": "eu1", "mode": "ulp",
+		"profile": "eu1", "mode": "ulp", "eqSnr": b.eqSnr(),
 	}))
 	if err != nil {
 		return err
@@ -338,9 +349,17 @@ func (b *BS) DetachCheck(ctx context.Context, ep *EndPoint, snr, rssi float64, b
 	}
 	_, err := b.eng.CallCheck(ctx, "det", b.sch.Fit(op, schema.Init, map[string]any{
 		"epEui": uint64(ep.EUI), "rxTime": uint64(time.Now().UnixNano()), "packetCnt": uint64(ep.PacketCnt),
-		"snr": snr, "rssi": rssi, "sign": []byte{0, 0, 0, 0},
+		"snr": snr, "rssi": rssi, "sign": []byte{0, 0, 0, 0}, "eqSnr": b.eqSnr(),
 	}), check)
 	return err
+}
+
+// eqSnr is the eqSnr field of a reception, nil (not sent) unless Config.EqSnr is set.
+func (b *BS) eqSnr() any {
+	if b.cfg.EqSnr == nil {
+		return nil
+	}
+	return *b.cfg.EqSnr
 }
 
 // Disconnect ends the session gracefully on 1.1 and closes the connection on 1.0.

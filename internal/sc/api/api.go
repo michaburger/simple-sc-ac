@@ -70,10 +70,11 @@ func reply(w http.ResponseWriter, code int, v any) { rest.Reply(w, code, v) }
 func fail(w http.ResponseWriter, code int, err error) { rest.Fail(w, code, err) }
 
 func (a *API) status(w http.ResponseWriter, _ *http.Request) {
-	var conn []map[string]string
+	var conn []map[string]any
 	if a.BSSCI != nil {
 		for _, s := range a.BSSCI.Sessions() {
-			conn = append(conn, map[string]string{"bsEui": s.BSEui, "version": s.Version, "state": s.State, "class": s.Class})
+			conn = append(conn, map[string]any{"bsEui": s.BSEui, "version": s.Version, "state": s.State, "class": s.Class,
+				"eqSnrConstant": a.BSSCI.EqSnrConstant(s.BSEui)})
 		}
 	}
 	eps, _ := a.Reg.EndPoints(false)
@@ -102,7 +103,22 @@ func (a *API) listBS(w http.ResponseWriter, _ *http.Request) {
 		fail(w, 500, err)
 		return
 	}
-	reply(w, 200, l)
+	out := make([]baseStation, len(l))
+	for i, b := range l {
+		out[i] = baseStation{BaseStation: b}
+		if a.BSSCI != nil {
+			out[i].EqSnrConstant = a.BSSCI.EqSnrConstant(b.EUI)
+		}
+	}
+	reply(w, 200, out)
+}
+
+// baseStation is a registry entry with the diagnostics simple-sc keeps in memory.
+type baseStation struct {
+	registry.BaseStation
+	// EqSnrConstant: the last receptions of the base station, from several end-points,
+	// all carried the same eqSnr, so eqSnr does not tell the link quality.
+	EqSnrConstant bool `json:"eqSnrConstant"`
 }
 
 func (a *API) setBS(state string) http.HandlerFunc {

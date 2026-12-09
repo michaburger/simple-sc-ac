@@ -46,6 +46,10 @@ dropped (not attached / replay) and a diagnosis. Hover over it for the advice:
 | Replay drops | The device sends an old packet counter. If it restarted its counter, [reset it](rest-api.md#packet-counter-reset) |
 | Uplinks while not attached | The device thinks it is attached. Detach it locally and attach it again |
 
+The base station table shows "eqSnr constant" when the base station sends the same
+`eqSnr` in every reception. Use `snr` and `rssi` for its link quality, see
+[reception values](base-stations.md#reception-values).
+
 A downlink the Service Center refused shows its error code and message.
 
 ## Admin pass-through

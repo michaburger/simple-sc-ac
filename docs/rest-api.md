@@ -15,8 +15,8 @@ is `[]`, never `null`, also inside an object. Identifiers use their text form: E
 
 | Method and path | What it does |
 |---|---|
-| `GET /api/status` | Version, EUI, connected base stations, number of end-points, uplinks of unknown EUIs dropped since the start (`uplinksDroppedUnknown`) |
-| `GET /api/basestations` | All base stations with state and last status |
+| `GET /api/status` | Version, EUI, connected base stations (with `eqSnrConstant`), number of end-points, uplinks of unknown EUIs dropped since the start (`uplinksDroppedUnknown`) |
+| `GET /api/basestations` | All base stations with state, last status and `eqSnrConstant`, see [base station diagnostics](#base-station-diagnostics) |
 | `POST /api/basestations/{eui}/accept` | Accept a pending base station |
 | `POST /api/basestations/{eui}/disable` | Lock a base station out and close its connection |
 | `DELETE /api/basestations/{eui}` | Remove a base station, it counts as unknown when it comes back |
@@ -37,6 +37,17 @@ is `[]`, never `null`, also inside an object. Identifiers use their text form: E
 
 With an Application Center, add end-points there. The end-point endpoints of simple-sc
 are for running it alone.
+
+### Base station diagnostics
+
+`GET /api/basestations` and the connected base stations in `GET /api/status` carry:
+
+| Field | Meaning |
+|---|---|
+| `eqSnrConstant` | `true` when the last 20 receptions of the base station, from at least three end-points, all carried the same `eqSnr`. That `eqSnr` does not tell the link quality, use `snr` and `rssi`. Cleared by the first reception with another value. Kept in memory, `false` after a restart |
+
+The values themselves are stored and forwarded unchanged, see
+[reception values](base-stations.md#reception-values).
 
 ### Adding an end-point
 

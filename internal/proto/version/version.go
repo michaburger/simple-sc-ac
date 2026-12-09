@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Version is major.minor.patch.
@@ -74,7 +75,7 @@ const (
 	Follow Policy = "follow"
 	// OfferHighest answers with the highest supported version of the same major version
 	// first, also to a lower request, and falls back to Follow for a peer that refused it
-	// before. A test option.
+	// before (see Memory). A test option.
 	OfferHighest Policy = "offer-highest"
 )
 
@@ -98,20 +99,34 @@ func (e ErrNotSupported) Error() string {
 // Memory remembers peers that refused an offered version, per peer key (an EUI).
 type Memory struct {
 	mu      sync.Mutex
-	refused map[string]Version
+	refused map[string]refusal
+	hold    time.Duration // 0: kept until Forget
+	now     func() time.Time
 }
 
-// NewMemory returns an empty memory.
-func NewMemory() *Memory { return &Memory{refused: map[string]Version{}} }
+type refusal struct {
+	v  Version
+	at time.Time
+}
+
+// NewMemory returns an empty memory that keeps a refusal until Forget.
+func NewMemory() *Memory { return NewMemoryHold(0) }
+
+// NewMemoryHold returns an empty memory that forgets a refusal after hold. A hold of 0
+// keeps it until Forget.
+func NewMemoryHold(hold time.Duration) *Memory {
+	return &Memory{refused: map[string]refusal{}, hold: hold, now: time.Now}
+}
 
 // Refused records that peer refused v (or dropped the connection after it was offered).
 func (m *Memory) Refused(peer string, v Version) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.refused[peer] = v
+	m.refused[peer] = refusal{v: v, at: m.now()}
 }
 
-// HasRefused reports whether peer refused a version compatible with v.
+// HasRefused reports whether peer refused a version compatible with v within the hold
+// time.
 func (m *Memory) HasRefused(peer string, v Version) bool {
 	if m == nil {
 		return false
@@ -119,7 +134,11 @@ func (m *Memory) HasRefused(peer string, v Version) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	r, ok := m.refused[peer]
-	return ok && r.Compatible(v)
+	if ok && m.hold > 0 && m.now().Sub(r.at) >= m.hold {
+		delete(m.refused, peer)
+		return false
+	}
+	return ok && r.v.Compatible(v)
 }
 
 // Forget clears the memory for a peer.

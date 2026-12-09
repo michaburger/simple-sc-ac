@@ -58,4 +58,19 @@ func TestResetPacketCounter(t *testing.T) {
 	if r.StatusCode != 404 {
 		t.Fatalf("unknown end-point: %d", r.StatusCode)
 	}
+
+	// the reception diagnostics of a base station
+	if err := reg.AddBaseStation("02-00-00-00-00-00-00-B1", "enabled", ""); err != nil {
+		t.Fatal(err)
+	}
+	r, err = http.Get(srv.URL + "/api/basestations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bsl []map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&bsl)
+	r.Body.Close()
+	if len(bsl) != 1 || bsl[0]["bsEui"] != "02-00-00-00-00-00-00-B1" || bsl[0]["eqSnrConstant"] != false {
+		t.Fatalf("base stations: %v", bsl)
+	}
 }

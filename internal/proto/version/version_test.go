@@ -3,6 +3,7 @@ package version
 import (
 	"errors"
 	"testing"
+	"time"
 )
 
 var (
@@ -81,6 +82,34 @@ func TestAcceptOfferHighest(t *testing.T) {
 	mem.Forget("bs1")
 	if got, _ := accept(t, OfferHighest, v100, both, "bs1", mem); got != v110 {
 		t.Fatalf("after forget %v, want 1.1", got)
+	}
+}
+
+// A refusal is kept for the hold time only: after it, offer-highest offers the highest
+// version again.
+func TestMemoryHold(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	mem := NewMemoryHold(24 * time.Hour)
+	mem.now = func() time.Time { return now }
+	mem.Refused("bs1", v110)
+	if got, _ := accept(t, OfferHighest, v100, both, "bs1", mem); got != v100 {
+		t.Fatalf("within the hold %v, want 1.0", got)
+	}
+	now = now.Add(23 * time.Hour)
+	if !mem.HasRefused("bs1", v110) {
+		t.Fatal("refusal forgotten before the hold time")
+	}
+	now = now.Add(time.Hour)
+	if got, _ := accept(t, OfferHighest, v100, both, "bs1", mem); got != v110 {
+		t.Fatalf("after the hold %v, want 1.1", got)
+	}
+	if mem.HasRefused("bs1", v110) {
+		t.Fatal("refusal kept after the hold time")
+	}
+	// a 1.1 request is answered with 1.1 whatever was refused
+	mem.Refused("bs2", v110)
+	if got, _ := accept(t, OfferHighest, v110, both, "bs2", mem); got != v110 {
+		t.Fatalf("1.1 request after a refusal %v, want 1.1", got)
 	}
 }
 

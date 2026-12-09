@@ -62,6 +62,13 @@ func (sess *Session) onAttach(msg map[string]any) (map[string]any, *engine.OpErr
 		sess.log.Warn("attach refused: signature invalid", "epEui", eui, "attachCnt", cnt)
 		return nil, engine.Errorf(engine.EPERM, "End Point signature invalid")
 	}
+	// A copy of the same attach from another base station is checked before the counter:
+	// when the first base station completed the attach just before, the counter is no
+	// longer above the stored one, but the copy is no replay.
+	if s.attachClaimedByOther(eui, sess.BSEui, int64(cnt)) {
+		sess.log.Info("attach handled by another base station", "epEui", eui, "attachCnt", cnt)
+		return nil, engine.Errorf(engine.EINPROGRESS, "Attachment handled by other Base Station")
+	}
 	if int64(cnt) <= ep.AttachCnt {
 		sess.log.Warn("attach refused: attach counter not increased", "epEui", eui, "attachCnt", cnt, "last", ep.AttachCnt)
 		return nil, engine.Errorf(engine.EPERM, "attach counter %d not above %d", cnt, ep.AttachCnt)
@@ -86,15 +93,20 @@ func (sess *Session) onAttach(msg map[string]any) (map[string]any, *engine.OpErr
 		fields["shAddr"] = uint64(sh)
 	}
 	id, _ := schema.AsInt64(msg["opId"])
+	rec := reception(sess.BSEui, msg)
+	sess.observeReception(eui, rec)
 	sess.mu.Lock()
 	link.EUI = eui
 	sess.pending[id] = pendingAttach{ep: link, attachCnt: int64(cnt), snKey: strings.ToUpper(hex.EncodeToString(sk[:])), shAddr: sh,
-		nonce: nonce, sign: sign, rec: reception(sess.BSEui, msg)}
+		nonce: nonce, sign: sign, rec: rec}
 	sess.mu.Unlock()
 	op := sess.sch.Operations["att"]
 	return sess.sch.Fit(op, schema.Response, fields), nil
 }
 
+// claimAttach gives the attach of an end-point with one attach counter to one base station
+// for twice the response timeout. The claim is kept after the attach completed, so that a
+// late copy from another base station gets EINPROGRESS and not EPERM, like claimDetach.
 func (s *Server) claimAttach(ep, bs string, cnt int64) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -104,6 +116,25 @@ func (s *Server) claimAttach(ep, bs string, cnt int64) bool {
 	}
 	s.attaches[ep] = attachClaim{bs: bs, cnt: cnt, until: time.Now().Add(s.cfg.ResponseTimeout * 2)}
 	return true
+}
+
+// attachClaimedByOther reports whether another base station holds the claim for this
+// attach (same end-point and attach counter) within the claim window.
+func (s *Server) attachClaimedByOther(ep, bs string, cnt int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.attaches[ep]
+	return ok && c.bs != bs && c.cnt == cnt && time.Now().Before(c.until)
+}
+
+// releaseAttach drops the claim of a base station whose attach did not complete, so that
+// a copy from another base station can still answer the end-point.
+func (s *Server) releaseAttach(ep, bs string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c, ok := s.attaches[ep]; ok && c.bs == bs {
+		delete(s.attaches, ep)
+	}
 }
 
 // allocShortAddr picks a short address that no other attached end-point uses, starting
@@ -127,9 +158,8 @@ func (s *Server) commitAttach(sess *Session, pa pendingAttach) {
 		sess.log.Error("attach not stored", "epEui", eui, "err", err)
 		return
 	}
-	s.mu.Lock()
-	delete(s.attaches, eui)
-	s.mu.Unlock()
+	// The claim stays until its window ends: a late copy from another base station is
+	// answered with EINPROGRESS (claimAttach).
 	sess.log.Info("end-point attached", "epEui", eui, "shAddr", idt.ShortAddr(pa.shAddr).String(), "attachCnt", pa.attachCnt)
 	if ep, err := s.cfg.Registry.EndPoint(eui); err == nil {
 		s.propagate(ep, sess.BSEui)
@@ -189,11 +219,13 @@ func (sess *Session) onDetach(msg map[string]any) (map[string]any, *engine.OpErr
 	}
 	id, _ := schema.AsInt64(msg["opId"])
 	sign, _ := schema.AsBytes(msg["sign"])
+	rec := reception(sess.BSEui, msg)
+	sess.observeReception(eui, rec)
 	sess.mu.Lock()
 	if sess.pendingDet == nil {
 		sess.pendingDet = map[int64]pendingDetach{}
 	}
-	sess.pendingDet[id] = pendingDetach{eui: eui, attachCnt: ep.AttachCnt, packetCnt: pc, sign: sign, rec: reception(sess.BSEui, msg)}
+	sess.pendingDet[id] = pendingDetach{eui: eui, attachCnt: ep.AttachCnt, packetCnt: pc, sign: sign, rec: rec}
 	sess.mu.Unlock()
 	return map[string]any{"sign": []byte{0, 0, 0, 0}}, nil
 }
@@ -275,6 +307,7 @@ func (sess *Session) onUplink(msg map[string]any) (map[string]any, *engine.OpErr
 	data, _ := schema.AsBytes(msg["userData"])
 	format, _ := schema.AsInt64(msg["format"])
 	rec := reception(sess.BSEui, msg)
+	sess.observeReception(eui, rec)
 	flags := [3]bool{flag(msg, "dlOpen"), flag(msg, "responseExp"), flag(msg, "dlAck")}
 	if !s.dedup.add(eui, int64(cnt), ep.LastPacketCnt, rec, data, format, flags) {
 		if s.dedup.dropOnce(eui, int64(cnt)) {

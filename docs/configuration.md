@@ -42,7 +42,7 @@ listen = "127.0.0.1:8107"
 | `cert_hosts` | `SSCAC_BSSCI_CERT_HOSTS` | | Extra names and addresses for the server certificate, comma separated. Used at the first start only |
 | `cert_file`, `key_file` | `SSCAC_BSSCI_CERT_FILE`, `SSCAC_BSSCI_KEY_FILE` | the lab certificate | Your own server certificate and key (PEM) |
 | `ca_file` | `SSCAC_BSSCI_CA_FILE` | the lab CA | CA that issues the base station certificates (PEM) |
-| `policy` | `SSCAC_BSSCI_POLICY` | `follow` | `follow`: use the version the base station asks for. `offer-highest`: always offer the highest version first, a test option |
+| `policy` | `SSCAC_BSSCI_POLICY` | `follow` | `follow`: use the version the base station asks for. `offer-highest`: offer the highest version first, a test option. A base station that refuses it gets the version it asks for during the next 24 hours, see [base stations](base-stations.md#bssci-version) |
 | `mode` | `SSCAC_BSSCI_MODE` | `lenient` | `lenient` accepts small deviations from the specification and logs them, `strict` refuses them |
 | `response_timeout` | `SSCAC_BSSCI_RESPONSE_TIMEOUT` | `5s` | How long to wait for an answer |
 | `idle_ping` | `SSCAC_BSSCI_IDLE_PING` | `10s` | Ping after this much silence, `0s` off |

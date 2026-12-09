@@ -104,6 +104,14 @@ function epDiag(e) {
   return out.join("<br>");
 }
 
+// bsDiag flags a base station whose reception values cannot be trusted. The advice is in
+// the tooltip, docs/status-page.md has the table.
+function bsDiag(b) {
+  if (!b.eqSnrConstant) return "";
+  return '<br><span title="' + esc("The last receptions from several end-points all carried the same eqSnr. Use snr and rssi for the link quality, and check the firmware of the base station") +
+    '">' + st("eqSnr constant", "warn") + "</span>";
+}
+
 async function renderSC() {
   const [status, bs, ep, ul, dl, acs, usage] = await Promise.all([
     get("sc/api/status"), get("sc/api/basestations"), get("sc/api/endpoints"), get("sc/api/uplinks?limit=50"),
@@ -142,7 +150,8 @@ async function renderSC() {
     return "<tr><td>" + stateMark(b.state, b.connected) + '</td><td class="eui">' + esc(b.bsEui) + "</td><td>" + (esc(b.name) || '<span class="muted">–</span>') +
       "</td><td>" + esc(b.version) + "</td><td>" + esc([b.vendor, b.model].filter(Boolean).join(" ")) + "</td><td>" + esc(b.swVersion) +
       "</td><td>" + ago(b.lastSeenNs) + '</td><td class="num">' + (ls.dutyCycle != null ? esc(ls.dutyCycle) : "–") +
-      '</td><td class="wrapok reason">' + (pending ? "Valid certificate, not accepted yet. Accept it with <code>POST /api/basestations/{eui}/accept</code>" : esc(ls.message || "")) + "</td></tr>";
+      '</td><td class="wrapok reason">' + (pending ? "Valid certificate, not accepted yet. Accept it with <code>POST /api/basestations/{eui}/accept</code>" : esc(ls.message || "")) +
+      bsDiag(b) + "</td></tr>";
   });
 
   $("sc-ac-count").textContent = acl.length;
