@@ -37,6 +37,11 @@ type EndPointRequest struct {
 	PacketCnt int64  `json:"packetCnt,omitempty"`
 	// Blueprint is the typeEui of a stored blueprint for the payloads.
 	Blueprint string `json:"blueprint,omitempty"`
+	// Decoder oms decodes the payloads as wireless M-Bus / OMS telegrams, with OMSKey
+	// and OMSAddress. Without Decoder the decoder stored before stays.
+	Decoder    string `json:"decoder,omitempty"`
+	OMSKey     string `json:"omsKey,omitempty"`
+	OMSAddress string `json:"omsAddress,omitempty"`
 }
 
 // Handler returns the HTTP handler.
@@ -74,6 +79,8 @@ func (a *API) Handler() http.Handler {
 	m.HandleFunc("DELETE /api/blueprints/{typeEui}", a.deleteBlueprint)
 	m.HandleFunc("POST /api/blueprints/{typeEui}/decode", a.decodeBlueprint)
 	m.HandleFunc("PUT /api/endpoints/{eui}/blueprint", a.setEndPointBlueprint)
+	m.HandleFunc("PUT /api/endpoints/{eui}/decoder", a.setEndPointDecoder)
+	m.HandleFunc("POST /api/oms/decode", a.decodeOMS)
 	return m
 }
 
@@ -132,6 +139,11 @@ type epView struct {
 	store.EndPoint
 	State         *store.State         `json:"state,omitempty"`
 	Registrations []store.Registration `json:"registrations"`
+	// Decoder is set for an end-point with a decoder other than a blueprint. The key
+	// is never shown, OMSKeySet tells whether there is one.
+	Decoder    string `json:"decoder,omitempty"`
+	OMSAddress string `json:"omsAddress,omitempty"`
+	OMSKeySet  bool   `json:"omsKeySet,omitempty"`
 	// Passport is the passport record of an imported end-point, without keys. Only for
 	// GET /api/endpoints/{eui}.
 	Passport json.RawMessage `json:"passport,omitempty"`
@@ -139,6 +151,9 @@ type epView struct {
 
 func (a *API) view(e store.EndPoint) epView {
 	v := epView{EndPoint: e}
+	if d, err := a.Store.Decoder(e.EUI); err == nil {
+		v.Decoder, v.OMSAddress, v.OMSKeySet = d.Name, d.OMSAddress, d.KeySet()
+	}
 	if st, err := a.Store.StateOf(e.EUI); err == nil {
 		v.State = &st
 	}
@@ -189,6 +204,15 @@ func (a *API) putEP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	decoder, err := node.CheckDecoder(store.Decoder{Name: q.Decoder, OMSKey: q.OMSKey, OMSAddress: q.OMSAddress})
+	if err != nil {
+		fail(w, 400, err)
+		return
+	}
+	if q.Decoder == "" && (q.OMSKey != "" || q.OMSAddress != "") {
+		fail(w, 400, errors.New(`omsKey and omsAddress need "decoder": "oms"`))
+		return
+	}
 	if q.ShAddr != "" {
 		sh, err := idt.ParseShortAddr(q.ShAddr)
 		if err != nil {
@@ -201,6 +225,12 @@ func (a *API) putEP(w http.ResponseWriter, r *http.Request) {
 	if _, err := a.Node.AddEndPoint(r.Context(), e); err != nil {
 		fail(w, 400, err)
 		return
+	}
+	if decoder.Name != "" {
+		if err := a.Node.SetDecoder(e.EUI, decoder); err != nil {
+			fail(w, 400, err)
+			return
+		}
 	}
 	got, _ := a.Store.EndPoint(e.EUI)
 	reply(w, 201, a.view(got))
