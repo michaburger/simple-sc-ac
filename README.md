@@ -86,6 +86,7 @@ takes you from here to a first uplink in a few minutes, with a simulated base st
 | [Status page](docs/status-page.md) | The read-only web page of `simple-status`, login and settings |
 | [Tools](docs/tools.md) | `sim-bs`, `passport-gen` and `trace-view` |
 | [Testing](docs/testing.md) | The tests for every change, the smoke test, the checklist before a pull request |
+| [Tested devices](docs/tested-devices.md) | Base stations and end-points run with simple-sc-ac, and what was tested |
 
 ## mioty interfaces
 
