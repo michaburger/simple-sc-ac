@@ -257,7 +257,7 @@ func mustKey(t *testing.T) []byte {
 
 // AC onboarding, registration, attach, uplink and end-point status in the AC,
 // deregistration.
-func TestE2E2(t *testing.T) {
+func TestACOnboardingToDeregistration(t *testing.T) {
 	s := startSC(t)
 	acEUI := idt.EUI64(0x02000000000000C1)
 	a := startAC(t, s, enrollAC(t, s, acEUI, "lab"), acEUI)
@@ -341,8 +341,7 @@ func isCode(err error, code int64) bool {
 	return errors.As(err, &oe) && oe.Code == code
 }
 
-// 2.9: certificate of another CA, wrong EUI, disabled AC, second session, foreign
-// end-point.
+// Certificate of another CA, wrong EUI, disabled AC, second session, foreign end-point.
 func TestTrustNegative(t *testing.T) {
 	s := startSC(t)
 	ac1 := idt.EUI64(0x02000000000000D1)

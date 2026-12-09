@@ -43,7 +43,7 @@ The end-to-end tests run simple-sc and simple-ac in the test process, on free po
 
 | Test | Package | What it covers |
 |---|---|---|
-| `TestE2E1` | `internal/sc/bssci` | Connect, attach over the air, propagation to other base stations, deduplicated uplink, detach |
+| `TestAttachUplinkDetach` | `internal/sc/bssci` | Connect, attach over the air, propagation to other base stations, deduplicated uplink, detach |
 | `TestConnectChecks` | `internal/sc/bssci` | Certificate and EUI checks, the modes for unknown base stations |
 | `TestVersionArbitration` | `internal/sc/bssci` | Which BSSCI version a base station gets |
 | `TestOfferHighestRefusalFallback` | `internal/sc/bssci` | A 1.0 base station that refuses 1.1 gets 1.0 on its next connect |
@@ -54,7 +54,7 @@ The end-to-end tests run simple-sc and simple-ac in the test process, on free po
 | `TestDownlinkBaseStationWithoutEndPoint` | `internal/sc/bssci` | A downlink for a base station without the attachment is refused |
 | `TestEqSnrConstant` | `internal/sc/bssci` | A base station that reports a constant `eqSnr` is flagged |
 | `TestCleanCloseSendsNoError` | `internal/sc/bssci` | Closing a session sends no error message |
-| `TestE2E2` | `internal/e2e` | AC onboarding, registration, attach, uplink and status at the AC, deregistration |
+| `TestACOnboardingToDeregistration` | `internal/e2e` | AC onboarding, registration, attach, uplink and status at the AC, deregistration |
 | `TestBufferWhileACOffline` | `internal/e2e` | Uplinks that arrive while the AC is offline follow when it reconnects |
 | `TestDeliveryQueueOverflow` | `internal/e2e` | Uplinks faster than the AC takes them: none lost, in order |
 | `TestTrustNegative` | `internal/e2e` | Foreign CA, wrong EUI, disabled AC, second session, foreign end-point |
