@@ -24,11 +24,17 @@ import (
 
 // arrivals is an AC output that notes when each uplink reaches the AC.
 type arrivals struct {
-	mu    sync.Mutex
-	at    map[string]time.Time // "EUI/packetCnt"
-	dups  int
-	first time.Time
-	last  time.Time
+	mu         sync.Mutex
+	at         map[string]time.Time // "EUI/packetCnt"
+	lastCnt    map[string]uint64    // by EUI
+	dups       int
+	outOfOrder int // packet counter not above the one before of the same end-point
+	first      time.Time
+	last       time.Time
+}
+
+func newArrivals() *arrivals {
+	return &arrivals{at: map[string]time.Time{}, lastCnt: map[string]uint64{}}
 }
 
 func (a *arrivals) Uplink(ev node.UplinkEvent) {
@@ -42,6 +48,10 @@ func (a *arrivals) Uplink(ev node.UplinkEvent) {
 		return
 	}
 	a.at[k] = now
+	if prev, ok := a.lastCnt[ev.EndPoint.EUI]; ok && cnt <= prev {
+		a.outOfOrder++
+	}
+	a.lastCnt[ev.EndPoint.EUI] = cnt
 	if a.first.IsZero() {
 		a.first = now
 	}
@@ -102,9 +112,9 @@ func TestLoad(t *testing.T) {
 		ver = "1.1.0"
 	}
 
-	s := startSC(t)
+	s := startSCWith(t, &sc{eui: scEUI, bufferMax: 10000}) // the default buffer of simple-sc
 	acEUI := idt.EUI64(0x02000000000000A1)
-	arr := &arrivals{at: map[string]time.Time{}}
+	arr := newArrivals()
 	a := startACWith(t, s, enrollAC(t, s, acEUI, "lab"), acEUI, node.Config{DedupWindow: 500 * time.Millisecond}, arr)
 	waitFor(t, "AC connected", func() bool { return a.client(t).Info().Connected })
 	srv := httptest.NewServer((&acapi.API{Node: a.node, Store: a.store, ACEui: acEUI}).Handler())
@@ -168,7 +178,7 @@ func TestLoad(t *testing.T) {
 	if span := arr.last.Sub(runStart); span > 0 {
 		acRate = float64(len(arr.at)) / span.Seconds()
 	}
-	received, dups := len(arr.at), arr.dups
+	received, dups, outOfOrder := len(arr.at), arr.dups, arr.outOfOrder
 	arr.mu.Unlock()
 	sort.Slice(e2e, func(i, j int) bool { return e2e[i] < e2e[j] })
 
@@ -182,13 +192,13 @@ func TestLoad(t *testing.T) {
 	t.Logf("machine: %s/%s, %d CPUs, BSSCI %s", runtime.GOOS, runtime.GOARCH, runtime.NumCPU(), ver)
 	t.Logf("registration: %d end-points over the AC REST interface in %s (%.0f per second)", n, regTime.Round(time.Millisecond), float64(n)/regTime.Seconds())
 	t.Logf("base station: %s", res)
-	t.Logf("AC: %d uplinks received, %.1f uplinks/s from the first uplink sent to the last received, %d lost, %d duplicates", received, acRate, lost, dups)
+	t.Logf("AC: %d uplinks received, %.1f uplinks/s from the first uplink sent to the last received, %d lost, %d duplicates, %d out of order", received, acRate, lost, dups, outOfOrder)
 	t.Logf("base station to AC: p50 %s, p95 %s, p99 %s, max %s (includes the SC dedup window of 200ms)",
 		load.Percentile(e2e, 50).Round(time.Millisecond), load.Percentile(e2e, 95).Round(time.Millisecond),
 		load.Percentile(e2e, 99).Round(time.Millisecond), load.Percentile(e2e, 100).Round(time.Millisecond))
 	t.Logf("SC database: %s", per(scBefore, scAfter))
 	t.Logf("AC database: %s", per(acBefore, acAfter))
-	if res.Errors != 0 || lost != 0 || res.Accepted != res.Sent {
-		t.Fatalf("%d errors, %d of %d uplinks lost", res.Errors, lost, res.Sent)
+	if res.Errors != 0 || lost != 0 || res.Accepted != res.Sent || dups != 0 || outOfOrder != 0 {
+		t.Fatalf("%d errors, %d of %d uplinks lost, %d duplicates, %d out of order", res.Errors, lost, res.Sent, dups, outOfOrder)
 	}
 }

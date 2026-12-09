@@ -54,6 +54,9 @@ type sc struct {
 	trace          *trace.Memory // both interfaces, kept across a restart
 	stop           context.CancelFunc
 	served         sync.WaitGroup // BSSCI and SCACI Serve
+	log            *slog.Logger   // nil: logger()
+	deliveryQueue  int            // 0: the default of scaci
+	bufferMax      int            // 0: 100
 }
 
 func startSC(t *testing.T) *sc {
@@ -63,7 +66,19 @@ func startSC(t *testing.T) *sc {
 
 func startSCEUI(t *testing.T, eui idt.EUI64) *sc {
 	t.Helper()
-	s := &sc{dir: t.TempDir(), eui: eui, trace: &trace.Memory{}}
+	return startSCWith(t, &sc{eui: eui})
+}
+
+// startSCWith starts the SC s, with its EUI and optionally log and deliveryQueue set.
+func startSCWith(t *testing.T, s *sc) *sc {
+	t.Helper()
+	s.dir, s.trace = t.TempDir(), &trace.Memory{}
+	if s.log == nil {
+		s.log = logger()
+	}
+	if s.bufferMax == 0 {
+		s.bufferMax = 100
+	}
 	var err error
 	s.set, err = schema.Load(schemas.FS)
 	if err != nil {
@@ -90,12 +105,13 @@ func (s *sc) run(t *testing.T) {
 	}
 	reg := s.reg
 	t.Cleanup(func() { reg.Close() })
-	s.scaci, err = scaci.New(scaci.Config{SCEui: s.eui, Schemas: s.set, Registry: s.reg, Log: logger(), TLS: tc, Trace: s.trace,
-		Policy: version.Follow, Mode: engine.Strict, ResponseTimeout: 2 * time.Second, BufferAge: time.Hour, BufferMax: 100})
+	s.scaci, err = scaci.New(scaci.Config{SCEui: s.eui, Schemas: s.set, Registry: s.reg, Log: s.log, TLS: tc, Trace: s.trace,
+		Policy: version.Follow, Mode: engine.Strict, ResponseTimeout: 2 * time.Second, BufferAge: time.Hour, BufferMax: s.bufferMax,
+		DeliveryQueue: s.deliveryQueue})
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.bssci, err = bssci.New(bssci.Config{SCEui: s.eui, Schemas: s.set, Registry: s.reg, Log: logger(), TLS: tc, Trace: s.trace,
+	s.bssci, err = bssci.New(bssci.Config{SCEui: s.eui, Schemas: s.set, Registry: s.reg, Log: s.log, TLS: tc, Trace: s.trace,
 		Policy: version.Follow, Mode: engine.Lenient, Unknown: "accept", ResponseTimeout: 2 * time.Second,
 		DedupWindow: 200 * time.Millisecond, StatusInterval: time.Hour, Events: s.scaci})
 	if err != nil {

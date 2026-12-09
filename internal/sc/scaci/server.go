@@ -49,6 +49,9 @@ type Config struct {
 	IdlePing        time.Duration
 	BufferAge       time.Duration // uplinks for an offline AC are kept this long
 	BufferMax       int           // and at most this many per AC
+	// DeliveryQueue is the number of messages waiting for an AC, default 256. When it is
+	// full, uplinks wait in the buffer and follow in order once the queue is empty.
+	DeliveryQueue int
 	// SessionRetention is how long the state of a lost session is kept for a resume,
 	// default 48 hours. A negative value turns resume off.
 	SessionRetention time.Duration
@@ -91,6 +94,9 @@ func New(cfg Config) (*Server, error) {
 	if cfg.BufferMax == 0 {
 		cfg.BufferMax = 10000
 	}
+	if cfg.DeliveryQueue <= 0 {
+		cfg.DeliveryQueue = 256
+	}
 	if cfg.SessionRetention == 0 {
 		cfg.SessionRetention = 48 * time.Hour
 	}
@@ -114,6 +120,12 @@ type session struct {
 	once    sync.Once
 	queue   chan func()
 	log     *slog.Logger
+	// backlog is set while uplinks wait in the buffer of the registry: after the connect,
+	// and when the queue was full. New uplinks then wait there too, so that the order
+	// stays, and the worker takes them from the buffer whenever the queue is empty.
+	backlogMu sync.Mutex
+	backlog   bool
+	swept     bool // the buffer was read once, after the connect
 
 	acUuid, scUuid []byte
 	resume         *psession.State // the previous session, when this one resumes it
@@ -197,7 +209,7 @@ func (s *Server) handle(ctx context.Context, conn net.Conn) {
 	header, _ := framing.Header(id, len(first))
 	rc := &replay{Conn: conn, r: io.MultiReader(bytes.NewReader(append(header, first...)), conn)}
 	sess := &session{srv: s, ACEui: acEui, Version: sch.Version, sch: sch, ready: make(chan struct{}),
-		queue: make(chan func(), 256), log: log.With("version", sch.Version)}
+		queue: make(chan func(), s.cfg.DeliveryQueue), log: log.With("version", sch.Version)}
 	conErr := s.checkConnect(sess, con, fingerprint, perr)
 	sess.acUuid, _ = schema.AsBytes(con["snAcUuid"])
 	sess.scUuid = psession.NewUUID()
@@ -406,8 +418,12 @@ func (s *Server) established(ctx context.Context, sess *session) {
 	} else {
 		sess.log.Info("Application Center connected")
 	}
+	sess.backlogMu.Lock()
+	sess.backlog = true // the uplinks buffered while the AC was away
+	sess.backlogMu.Unlock()
 	go func() { // one worker per session keeps the order of uplinks and status
 		for {
+			s.sweep(sess)
 			select {
 			case f := <-sess.queue:
 				f()
@@ -416,7 +432,20 @@ func (s *Server) established(ctx context.Context, sess *session) {
 			}
 		}
 	}()
-	ups, dropped, err := s.cfg.Registry.UndeliveredUplinks(sess.ACEui, s.cfg.BufferAge, s.cfg.BufferMax)
+}
+
+// sweep moves buffered uplinks into the empty queue, oldest first, as many as fit, while
+// there is a backlog. When all of them fit, the backlog ends and new uplinks go to the
+// queue directly again. New uplinks wait for the lock meanwhile, so none is missed:
+// stored before the query, it is in the result; stored after it, it goes to the queue.
+func (s *Server) sweep(sess *session) {
+	sess.backlogMu.Lock()
+	defer sess.backlogMu.Unlock()
+	if !sess.backlog || len(sess.queue) > 0 {
+		return
+	}
+	room := cap(sess.queue)
+	ups, dropped, err := s.cfg.Registry.UndeliveredUplinks(sess.ACEui, s.cfg.BufferAge, s.cfg.BufferMax, room)
 	if err != nil {
 		sess.log.Error("buffered uplinks", "err", err)
 		return
@@ -425,12 +454,24 @@ func (s *Server) established(ctx context.Context, sess *session) {
 		_ = s.cfg.Registry.Count(sess.ACEui, "uplinks_dropped", dropped)
 		sess.log.Warn("buffered uplinks dropped, older or more than the limit", "count", dropped)
 	}
-	if len(ups) > 0 {
-		sess.log.Info("delivering buffered uplinks", "count", len(ups))
+	switch {
+	case !sess.swept && len(ups) > 0:
+		sess.log.Info("delivering buffered uplinks", "count", len(ups), "more", len(ups) == room)
+	case sess.swept && len(ups) < room:
+		sess.log.Info("buffered uplinks caught up, delivering directly again")
 	}
+	sess.swept = true
+	queued := 0
+fill:
 	for _, u := range ups {
-		s.enqueueUplink(sess, u)
+		select { // status messages may take some of the room meanwhile
+		case sess.queue <- func() { s.deliver(sess, u) }:
+			queued++
+		default:
+			break fill
+		}
 	}
+	sess.backlog = len(ups) == room || queued < len(ups)
 }
 
 func bool2(m map[string]any, k string) bool { b, _ := m[k].(bool); return b }
@@ -544,15 +585,28 @@ func (sess *session) receptionObject(r registry.Reception) map[string]any {
 	return out
 }
 
+// enqueueUplink queues a new uplink for delivery. During a backlog, or when the queue is
+// full, it stays in the buffer of the registry and the worker takes it from there.
 func (s *Server) enqueueUplink(sess *session, u registry.Uplink) {
+	sess.backlogMu.Lock()
+	defer sess.backlogMu.Unlock()
+	if sess.backlog {
+		return
+	}
 	select {
 	case sess.queue <- func() { s.deliver(sess, u) }:
 	default:
-		sess.log.Warn("delivery queue full, uplink stays buffered", "epEui", u.EPEui)
+		sess.backlog = true
+		sess.log.Warn("delivery queue full, uplinks stay buffered and follow in order", "epEui", u.EPEui, "queue", cap(sess.queue))
 	}
 }
 
 func (s *Server) deliver(sess *session, u registry.Uplink) {
+	// An uplink can be queued twice: directly, and from the buffer by a sweep that ran
+	// just before. The worker delivers one after the other, so the second one sees it.
+	if done, err := s.cfg.Registry.Delivered(u.ID); err != nil || done {
+		return
+	}
 	op := sess.sch.Operations["ulData"]
 	recs := make([]any, 0, len(u.Receptions))
 	for _, r := range u.Receptions {

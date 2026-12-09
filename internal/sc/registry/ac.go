@@ -85,9 +85,10 @@ func (r *Registry) ResetACConnections() error {
 }
 
 // UndeliveredUplinks returns the stored uplinks of the end-points of an AC that were not
-// delivered yet, oldest first, not older than maxAge and at most limit. The second value
-// counts the undelivered ones beyond these limits, which are marked delivered (dropped).
-func (r *Registry) UndeliveredUplinks(acEui string, maxAge time.Duration, limit int) ([]Uplink, int64, error) {
+// delivered yet, oldest first, at most fetch of them (0: all). The buffer keeps
+// undelivered uplinks not older than maxAge and at most limit; the second value counts
+// the undelivered ones beyond these limits, which are marked delivered (dropped).
+func (r *Registry) UndeliveredUplinks(acEui string, maxAge time.Duration, limit, fetch int) ([]Uplink, int64, error) {
 	cut := time.Now().Add(-maxAge).UnixNano()
 	tx, err := r.db.Begin()
 	if err != nil {
@@ -111,7 +112,10 @@ func (r *Registry) UndeliveredUplinks(acEui string, maxAge time.Duration, limit 
 		n, _ := res.RowsAffected()
 		dropped += n
 	}
-	rows, err := tx.Query(`SELECT id, ep_eui, packet_cnt, rx_ns, format, payload, receptions, meta FROM uplink WHERE delivered = 0 AND ep_eui IN (SELECT ep_eui FROM end_point WHERE owner_ac = ?) ORDER BY id`, acEui)
+	if fetch <= 0 {
+		fetch = -1 // no limit in SQLite
+	}
+	rows, err := tx.Query(`SELECT id, ep_eui, packet_cnt, rx_ns, format, payload, receptions, meta FROM uplink WHERE delivered = 0 AND ep_eui IN (SELECT ep_eui FROM end_point WHERE owner_ac = ?) ORDER BY id LIMIT ?`, acEui, fetch)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -126,6 +130,16 @@ func (r *Registry) UndeliveredUplinks(acEui string, maxAge time.Duration, limit 
 	}
 	rows.Close()
 	return out, dropped, tx.Commit()
+}
+
+// Delivered tells whether an uplink was delivered to its AC, or dropped from the buffer.
+func (r *Registry) Delivered(id int64) (bool, error) {
+	var d int
+	err := r.db.QueryRow(`SELECT delivered FROM uplink WHERE id = ?`, id).Scan(&d)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, ErrNotFound
+	}
+	return d == 1, err
 }
 
 // MarkDelivered marks an uplink as delivered to its AC.

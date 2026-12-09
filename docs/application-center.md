@@ -148,6 +148,10 @@ Center show what was delivered and what was dropped:
 curl localhost:8107/api/usage
 ```
 
+The same buffer takes the uplinks that arrive faster than the Application Center takes
+them. simple-sc then logs `delivery queue full` once, and delivers the waiting uplinks in
+order as soon as the Application Center catches up.
+
 When only the connection was lost, simple-ac resumes the session. The field `resumed` in
 `GET /api/servicecenters` shows it. This also works after simple-sc restarts normally:
 simple-sc stores the session and the uplinks that were still on their way. After
