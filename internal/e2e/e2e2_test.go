@@ -163,6 +163,14 @@ func enrollInto(t *testing.T, s *sc, dir string, eui idt.EUI64, scName string) s
 
 func startAC(t *testing.T, s *sc, dir string, eui idt.EUI64) *ac {
 	t.Helper()
+	return startACWith(t, s, dir, eui, node.Config{DedupWindow: 300 * time.Millisecond})
+}
+
+// startACWith starts an AC with cfg, e.g. with passports and blueprints. Data folder,
+// EUI, schemas, store, log and response timeout are filled in. outs are added before
+// the AC connects.
+func startACWith(t *testing.T, s *sc, dir string, eui idt.EUI64, cfg node.Config, outs ...node.Output) *ac {
+	t.Helper()
 	a := &ac{dir: dir, eui: eui}
 	var err error
 	a.store, err = acstore.Open(filepath.Join(dir, "ac.sqlite"))
@@ -170,9 +178,13 @@ func startAC(t *testing.T, s *sc, dir string, eui idt.EUI64) *ac {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { a.store.Close() })
-	a.node, err = node.New(node.Config{DataDir: dir, ACEui: eui, Schemas: s.set, Store: a.store, Log: logger(), ResponseTimeout: 2 * time.Second, DedupWindow: 300 * time.Millisecond})
+	cfg.DataDir, cfg.ACEui, cfg.Schemas, cfg.Store, cfg.Log, cfg.ResponseTimeout = dir, eui, s.set, a.store, logger(), 2*time.Second
+	a.node, err = node.New(cfg)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, o := range outs {
+		a.node.AddOutput(o)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a.stop = cancel
