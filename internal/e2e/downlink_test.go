@@ -187,6 +187,11 @@ func TestDownlinkClassA(t *testing.T) {
 			up()
 			waitFor(t, "downlink before the attach sent", func() bool { return dlState(t, a, d7.ID).State == "sent" })
 			window, _ := dlState(t, a, d7.ID).Result["packetCnt"].(float64)
+			// the downlink can be sent before the uplink of its window reaches the AC
+			waitFor(t, "uplink before the attach at the AC", func() bool {
+				st, _ := a.store.StateOf(eui)
+				return st.LastPacketCnt == int64(window)
+			})
 			ep.DlOpen = false
 			if _, err := b.Attach(ctx, ep, 9, -80); err != nil {
 				t.Fatal(err)
