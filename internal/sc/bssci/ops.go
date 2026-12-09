@@ -340,8 +340,8 @@ func (s *Server) warnReplay(eui string) bool {
 func (s *Server) DroppedUnknown() int64 { return s.droppedUnknown.Load() }
 
 // ResetPacketCounter makes the SC accept the next uplink of an end-point whatever its
-// packet counter, for a class Z end-point that restarted its counter (D-36 stays: the SC
-// never does this by itself). It sends attPrp again to every base station, so that they
+// packet counter, for a class Z end-point that restarted its counter. The SC never
+// does this by itself. It sends attPrp again to every base station, so that they
 // start over too. It weakens the replay protection once and is logged as a security event.
 func (s *Server) ResetPacketCounter(eui string) (registry.EndPoint, error) {
 	before, err := s.cfg.Registry.EndPoint(eui)

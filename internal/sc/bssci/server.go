@@ -328,7 +328,7 @@ func (s *Server) handle(ctx context.Context, raw net.Conn) {
 	case conErr != nil:
 	case err != nil:
 		log.Info("base station disconnected", "err", err)
-	default: // a clean close has no error to report (E23)
+	default: // a clean close has no error to report
 		log.Info("base station disconnected")
 	}
 }

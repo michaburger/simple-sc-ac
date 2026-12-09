@@ -116,7 +116,7 @@ func importFile(t *testing.T, base, name string, records ...string) node.ImportR
 	return rep
 }
 
-// E2E-3 without ACINT: a manufacturer's signed and encrypted passport, imported over
+// A manufacturer's signed and encrypted passport, imported over
 // the AC REST interface, registers the end-points at the SC. They attach over the air
 // through a simulated base station, and their uplinks are stored decoded by the
 // blueprint of the passport. Both key-encryption algorithms, BSSCI 1.1 and 1.0.
