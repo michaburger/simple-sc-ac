@@ -21,6 +21,7 @@ type dedup struct {
 	order   []dedupEntry
 	wake    chan struct{}
 	stop    chan struct{} // closed by flushAll, ends loop
+	done    chan struct{} // closed when loop has ended
 	stopped sync.Once
 	dropped map[string]time.Time // dropped uplinks, until the end of their window
 }
@@ -31,15 +32,16 @@ type dedupEntry struct {
 }
 
 func newDedup(window time.Duration, flush func(registry.Uplink)) *dedup {
-	d := &dedup{window: window, flush: flush, open: map[string]*registry.Uplink{}, wake: make(chan struct{}, 1), stop: make(chan struct{}), dropped: map[string]time.Time{}}
+	d := &dedup{window: window, flush: flush, open: map[string]*registry.Uplink{}, wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{}), dropped: map[string]time.Time{}}
 	go d.loop()
 	return d
 }
 
 func (d *dedup) loop() {
+	defer close(d.done)
 	for {
 		d.mu.Lock()
-		var wait time.Duration = time.Hour
+		wait := time.Hour
 		if len(d.order) > 0 {
 			wait = time.Until(d.order[0].deadline)
 		}
@@ -113,9 +115,11 @@ func (d *dedup) dropOnce(ep string, cnt int64) bool {
 }
 
 // flushAll stores every uplink that is still in its deduplication window, at shutdown, so
-// that it is not lost when the registry closes.
+// that it is not lost when the registry closes. It waits for loop, which may be storing
+// uplinks whose window just closed.
 func (d *dedup) flushAll() {
 	d.stopped.Do(func() { close(d.stop) })
+	<-d.done
 	d.mu.Lock()
 	var due []registry.Uplink
 	for _, e := range d.order {
