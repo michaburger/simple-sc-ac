@@ -42,7 +42,7 @@ Open source mioty Service Center (`simple-sc`) and Application Center (`simple-a
 | `internal/ac/store` | SQLite state of simple-ac, migrations in `migrations/` |
 | `internal/ac/passport`, `blueprint`, `oms`, `legacymqtt` | Passport import, blueprint engine, wireless M-Bus decoder, legacy MQTT output |
 | `internal/proto` | Shared protocol stack: `framing`, `codec` (MessagePack), `schema`, `engine` (one connection), `version`, `session`, `trace` |
-| `internal/common` | Shared helpers: `config` (every key and its variable), `idt`, `labca`, `mcrypto`, `rest`, `store`, `app` |
+| `internal/common` | Shared helpers: `config` (every key and its variable), `app` (start-up), `identity` (own EUI), `idt`, `labca`, `mcrypto`, `onboard` (bundle files), `rest`, `store`, `buildinfo` |
 | `internal/sim`, `internal/status` | Simulated base station and load test, status page |
 | `internal/e2e` | End-to-end tests with simple-sc, simple-ac and `sim-bs` in one process |
 | `schemas/` | Message definitions per interface version, built into the programs |
