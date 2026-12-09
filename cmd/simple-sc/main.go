@@ -9,6 +9,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"flag"
 	"fmt"
@@ -112,7 +113,13 @@ func serve(cfg config.SC, env *app.Env, caDir string) error {
 	errc := make(chan error, 3)
 	var servers sync.WaitGroup // BSSCI and SCACI, waited for before the registry closes
 
-	tlsCfg, err := serverTLS(cfg.BSSCI, caDir)
+	bsTLS, err := serverTLS(cfg.BSSCI.CertFile, cfg.BSSCI.KeyFile, cfg.BSSCI.CAFile, caDir)
+	if err != nil {
+		return err
+	}
+	// Application Centers get their certificate and the CA they trust from the lab CA
+	// (simple-sc ac add), so SCACI uses the lab files also when base stations use your own.
+	acTLS, err := serverTLS("", "", "", caDir)
 	if err != nil {
 		return err
 	}
@@ -127,7 +134,7 @@ func serve(cfg config.SC, env *app.Env, caDir string) error {
 			return err
 		}
 		ac, err = scaci.New(scaci.Config{
-			SCEui: env.EUI, Schemas: env.Schemas, Registry: reg, Log: log.With("iface", "scaci"), Trace: sink, TLS: tlsCfg,
+			SCEui: env.EUI, Schemas: env.Schemas, Registry: reg, Log: log.With("iface", "scaci"), Trace: sink, TLS: acTLS,
 			Policy: policy, Mode: engineMode(cfg.SCACI.Mode), ResponseTimeout: cfg.SCACI.ResponseTimeout, IdlePing: cfg.SCACI.IdlePing,
 			BufferAge: cfg.SCACI.BufferAge, BufferMax: cfg.SCACI.BufferMax, SessionRetention: cfg.SCACI.SessionRetention, Name: "simple-sc", SwVersion: buildinfo.Version,
 		})
@@ -145,7 +152,7 @@ func serve(cfg config.SC, env *app.Env, caDir string) error {
 			return err
 		}
 		bs, err = bssci.New(bssci.Config{
-			SCEui: env.EUI, Schemas: env.Schemas, Registry: reg, Log: log.With("iface", "bssci"), Trace: sink, TLS: tlsCfg,
+			SCEui: env.EUI, Schemas: env.Schemas, Registry: reg, Log: log.With("iface", "bssci"), Trace: sink, TLS: bsTLS,
 			Policy: policy, Mode: engineMode(cfg.BSSCI.Mode), Unknown: cfg.BSSCI.UnknownBaseStations, ResponseTimeout: cfg.BSSCI.ResponseTimeout,
 			IdlePing: cfg.BSSCI.IdlePing, SessionRetention: cfg.BSSCI.SessionRetention, StatusInterval: cfg.BSSCI.StatusInterval, DedupWindow: cfg.BSSCI.DedupWindow,
 			Name: "simple-sc", SwVersion: buildinfo.Version, Events: events(ac),
@@ -159,7 +166,7 @@ func serve(cfg config.SC, env *app.Env, caDir string) error {
 		}
 		log.Info("BSSCI listening", "addr", cfg.BSSCI.Listen, "versions", env.Schemas.Versions(bssci.Interface), "unknown_base_stations", cfg.BSSCI.UnknownBaseStations)
 		servers.Add(1)
-		go func() { err := bs.Serve(ctx, tls.NewListener(ln, tlsCfg)); servers.Done(); errc <- err }()
+		go func() { err := bs.Serve(ctx, tls.NewListener(ln, bsTLS)); servers.Done(); errc <- err }()
 	}
 	if ac != nil {
 		ac.SetBSSCI(bs)
@@ -169,7 +176,7 @@ func serve(cfg config.SC, env *app.Env, caDir string) error {
 		}
 		log.Info("SCACI listening", "addr", cfg.SCACI.Listen, "versions", env.Schemas.Versions(scaci.Interface))
 		servers.Add(1)
-		go func() { err := ac.Serve(ctx, tls.NewListener(ln, tlsCfg)); servers.Done(); errc <- err }()
+		go func() { err := ac.Serve(ctx, tls.NewListener(ln, acTLS)); servers.Done(); errc <- err }()
 	}
 	if cfg.Admin.Listen != "" && cfg.Admin.Listen != "-" {
 		srv := &http.Server{Addr: cfg.Admin.Listen, Handler: (&api.API{Reg: reg, BSSCI: bs, SCACI: ac, SCEui: env.EUI, CA: labCA}).Handler(), ReadHeaderTimeout: 5 * time.Second}
@@ -204,9 +211,9 @@ func serve(cfg config.SC, env *app.Env, caDir string) error {
 	return nil
 }
 
-// serverTLS uses the configured files, or the lab CA and server certificate.
-func serverTLS(o config.BSSCIOptions, caDir string) (*tls.Config, error) {
-	cert, key, ca := o.CertFile, o.KeyFile, o.CAFile
+// serverTLS uses the given files, or the lab CA and server certificate where they are
+// empty.
+func serverTLS(cert, key, ca, caDir string) (*tls.Config, error) {
 	if cert == "" {
 		cert, key = filepath.Join(caDir, "sc.pem"), filepath.Join(caDir, "sc.key")
 	}
@@ -219,11 +226,11 @@ func serverTLS(o config.BSSCIOptions, caDir string) (*tls.Config, error) {
 	}
 	caPEM, err := os.ReadFile(ca)
 	if err != nil {
-		return nil, fmt.Errorf("CA for base stations: %w", err)
+		return nil, fmt.Errorf("client CA: %w", err)
 	}
-	pool, err := bssci.ClientCAPool(caPEM)
-	if err != nil {
-		return nil, err
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(caPEM) {
+		return nil, fmt.Errorf("client CA: no certificate in %s", ca)
 	}
 	return &tls.Config{Certificates: []tls.Certificate{pair}, ClientCAs: pool, ClientAuth: tls.RequireAndVerifyClientCert, MinVersion: tls.VersionTLS12}, nil
 }

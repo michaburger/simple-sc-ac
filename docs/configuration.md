@@ -71,8 +71,9 @@ Durations are written like `500ms`, `10s`, `5m`.
 | `buffer_age` | `SSCAC_SCACI_BUFFER_AGE` | `24h` | Uplinks for an offline Application Center are kept this long |
 | `buffer_max` | `SSCAC_SCACI_BUFFER_MAX` | `10000` | and at most this many per Application Center |
 
-Application Centers use the same server certificate and certificate authority as base
-stations. Only Application Centers added with `simple-sc ac add` can connect.
+Application Centers use the lab server certificate and the lab certificate authority,
+also when base stations use your own (`cert_file`, `ca_file`). Only Application Centers
+added with `simple-sc ac add` can connect.
 
 ## `[admin]` REST interface
 
@@ -87,7 +88,9 @@ network.
 
 If you have your own PKI, set `cert_file` and `key_file` to the server certificate of
 simple-sc and `ca_file` to the CA that issues your base station certificates. simple-sc
-then still binds each base station EUI to the certificate it first connected with.
+then still binds each base station EUI to the certificate it first connected with. These
+settings apply to base stations only: Application Centers keep the lab certificate
+authority, which `simple-sc ac add` uses for their certificates.
 
 ## simple-ac
 

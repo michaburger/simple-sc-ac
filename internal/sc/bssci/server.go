@@ -8,7 +8,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -602,7 +601,7 @@ func (s *Server) Enable(ctx context.Context, bsEui string) {
 	}
 }
 
-// Close ends the session of a base station, e.g. after it was disabled.
+// CloseSession ends the session of a base station, e.g. after it was disabled.
 func (s *Server) CloseSession(bsEui string) {
 	s.mu.Lock()
 	sess := s.sessions[bsEui]
@@ -610,13 +609,4 @@ func (s *Server) CloseSession(bsEui string) {
 	if sess != nil {
 		sess.eng.Close()
 	}
-}
-
-// ClientCAPool reads a CA file for the TLS configuration.
-func ClientCAPool(pem []byte) (*x509.CertPool, error) {
-	p := x509.NewCertPool()
-	if !p.AppendCertsFromPEM(pem) {
-		return nil, fmt.Errorf("bssci: no certificate in CA file")
-	}
-	return p, nil
 }
