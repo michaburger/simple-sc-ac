@@ -42,7 +42,7 @@ func keyBytes(hexKey string) []byte {
 // operation.
 func (sess *Session) onAttach(msg map[string]any) (map[string]any, *engine.OpError) {
 	s := sess.srv
-	if sess.State != "enabled" {
+	if !sess.enabled.Load() {
 		return nil, engine.Errorf(engine.EPERM, "base station not accepted yet")
 	}
 	eui, _ := euiText(msg["epEui"])
@@ -198,7 +198,7 @@ func reception(bs string, msg map[string]any) registry.Reception {
 // the specification, so it sends zeros and logs it.
 func (sess *Session) onDetach(msg map[string]any) (map[string]any, *engine.OpError) {
 	s := sess.srv
-	if sess.State != "enabled" {
+	if !sess.enabled.Load() {
 		return nil, engine.Errorf(engine.EPERM, "base station not accepted yet")
 	}
 	eui, _ := euiText(msg["epEui"])
@@ -287,7 +287,7 @@ func (sess *Session) onUplink(msg map[string]any) (map[string]any, *engine.OpErr
 	s := sess.srv
 	eui, _ := euiText(msg["epEui"])
 	cnt, _ := schema.AsUint64(msg["packetCnt"])
-	if sess.State != "enabled" {
+	if !sess.enabled.Load() {
 		sess.log.Info("uplink from a pending base station dropped", "epEui", eui)
 		return map[string]any{}, nil
 	}
@@ -396,7 +396,7 @@ func (s *Server) storeUplink(u registry.Uplink) {
 // propagate sends the attachment of an end-point to every enabled base station except one.
 func (s *Server) propagate(ep registry.EndPoint, except string) {
 	for _, sess := range s.Sessions() {
-		if sess.BSEui == except || sess.State != "enabled" {
+		if sess.BSEui == except || !sess.enabled.Load() {
 			continue
 		}
 		go sess.attPrp(context.Background(), ep)
@@ -405,7 +405,7 @@ func (s *Server) propagate(ep registry.EndPoint, except string) {
 
 func (s *Server) propagateDetach(eui, except string) {
 	for _, sess := range s.Sessions() {
-		if sess.BSEui == except || sess.State != "enabled" {
+		if sess.BSEui == except || !sess.enabled.Load() {
 			continue
 		}
 		op := sess.sch.Operations["detPrp"]

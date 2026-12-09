@@ -72,7 +72,7 @@ func (a *API) status(w http.ResponseWriter, _ *http.Request) {
 	var conn []map[string]any
 	if a.BSSCI != nil {
 		for _, s := range a.BSSCI.Sessions() {
-			conn = append(conn, map[string]any{"bsEui": s.BSEui, "version": s.Version, "state": s.State, "class": s.Class,
+			conn = append(conn, map[string]any{"bsEui": s.BSEui, "version": s.Version, "state": s.State(), "class": s.Class,
 				"eqSnrConstant": a.BSSCI.EqSnrConstant(s.BSEui)})
 		}
 	}
