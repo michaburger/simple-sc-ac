@@ -24,3 +24,5 @@ Open source mioty Service Center (`simple-sc`) and Application Center (`simple-a
 10. This repository contains code, schema files, tests, deployment files and user
     documentation, everything needed to run it. No planning notes, decision logs,
     copies of specifications or lab details. Specifications are linked, not copied.
+11. Before every commit run the quick check, and before a pull request the checklist in
+    [docs/testing.md](docs/testing.md).

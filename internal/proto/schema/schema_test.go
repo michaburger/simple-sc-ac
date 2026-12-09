@@ -166,6 +166,25 @@ func TestSchemaChecks(t *testing.T) {
 	}
 }
 
+// A later layer, e.g. the schema folder, replaces a version of an earlier one and adds
+// new versions; the other versions stay.
+func TestLayerReplacesVersion(t *testing.T) {
+	doc := func(version, id string) *fstest.MapFile {
+		return &fstest.MapFile{Data: []byte("interface: x\nversion: \"" + version + "\"\nidentifier: " + id + "\noperations: {}\n")}
+	}
+	built := fstest.MapFS{"x-1.0.yaml": doc("1.0.0", "BUILTIN0"), "x-1.1.yaml": doc("1.1.0", "BUILTIN1")}
+	folder := fstest.MapFS{"mine.yaml": doc("1.1.0", "FOLDER01"), "new.yaml": doc("2.0.0", "FOLDER02")}
+	set, err := Load(built, folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for version, want := range map[string]string{"1.0.0": "BUILTIN0", "1.1.0": "FOLDER01", "2.0.0": "FOLDER02"} {
+		if s, ok := set.Get("x", version); !ok || s.Identifier != want {
+			t.Errorf("version %s: %+v %v, want %s", version, s, ok, want)
+		}
+	}
+}
+
 func TestDuplicateVersion(t *testing.T) {
 	doc := []byte("interface: x\nversion: \"1.0.0\"\nidentifier: ABCDEFGH\noperations: {}\n")
 	_, err := Load(fstest.MapFS{"a.yaml": {Data: doc}, "b.yaml": {Data: doc}})
