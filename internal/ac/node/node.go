@@ -368,6 +368,7 @@ func flag(msg map[string]any, name string) *bool {
 // duplicate. An empty payload is stored with a note and not decoded. The dlAck flag
 // sets the state of the class A downlink sent in the window before.
 func (n *Node) accept(sc string, msg map[string]any) {
+	arrived := time.Now().UnixNano() // a downlink held after this waits for the next window
 	ep := euiText(msg["epEui"])
 	cnt, _ := schema.AsInt64(msg["packetCnt"])
 	format, _ := schema.AsInt64(msg["format"])
@@ -414,7 +415,7 @@ func (n *Node) accept(sc string, msg map[string]any) {
 		n.acknowledge(ep, cnt-1, *ack, "dlAck", cnt)
 	}
 	if open, _ := msg["dlOpen"].(bool); open {
-		go n.release(sc, ep) // not on the connection goroutine, which reads the answer
+		go n.release(sc, ep, arrived) // not on the connection goroutine, which reads the answer
 	}
 	bp, d, _ := n.decode(id, known, format, data)
 	n.emitUplink(UplinkEvent{SC: sc, EndPoint: known, Msg: msg, Blueprint: bp, Decoded: d})

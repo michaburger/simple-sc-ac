@@ -188,9 +188,13 @@ func (s *Store) AckDownlink(id int64, acked bool, by string, packetCnt int64) (b
 	return n == 1, nil
 }
 
-// HeldDownlink returns the oldest downlink the AC holds for an end-point.
-func (s *Store) HeldDownlink(ep string) (Downlink, error) {
-	return scanDL(s.db.QueryRow(`SELECT `+dlCols+` FROM downlink WHERE ep_eui = ? AND state = 'held' ORDER BY id LIMIT 1`, ep))
+// ClaimHeldDownlink takes the oldest downlink the AC holds for an end-point, created
+// before the time before (Unix ns), and sets it to pending in the same statement, so that
+// two uplinks never release the same downlink.
+func (s *Store) ClaimHeldDownlink(ep string, before int64) (Downlink, error) {
+	return scanDL(s.db.QueryRow(`UPDATE downlink SET state = 'pending', updated_ns = ? WHERE id =
+		(SELECT id FROM downlink WHERE ep_eui = ? AND state = 'held' AND created_ns < ? ORDER BY id LIMIT 1)
+		RETURNING `+dlCols, now(), ep, before))
 }
 
 // DLReport is a DL RX acknowledge, status or statistics report.

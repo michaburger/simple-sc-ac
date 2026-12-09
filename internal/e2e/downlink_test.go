@@ -100,8 +100,10 @@ func TestDownlinkClassA(t *testing.T) {
 			if u, _ := a.store.Uplinks(eui, 1); u[0].DlAck == nil || !*u[0].DlAck || u[0].DlOpen == nil || *u[0].DlOpen {
 				t.Fatalf("uplink flags %+v", u[0])
 			}
+			// the AC stores the uplink before it applies dlAck: wait for the state
+			waitFor(t, "acknowledgement at the AC", func() bool { return dlState(t, a, d.ID).State == "acknowledged" })
 			acked := dlState(t, a, d.ID)
-			if acked.State != "acknowledged" || acked.Ack == nil || acked.Ack.PacketCnt != 3 {
+			if acked.Ack == nil || acked.Ack.PacketCnt != 3 {
 				t.Fatalf("acknowledgement %+v %+v", acked, acked.Ack)
 			}
 			time.Sleep(200 * time.Millisecond)
@@ -134,7 +136,13 @@ func TestDownlinkClassA(t *testing.T) {
 				t.Fatalf("sent %x", sent[len(sent)-1].SentData)
 			}
 
-			// held in the AC until the next uplink that opens a window
+			// held in the AC until the next uplink that opens a window. The SC holds an uplink
+			// for its dedup window but passes a downlink result on at once: wait until the
+			// uplink before is at the AC, or it would release d4 one window early.
+			waitFor(t, "uplink of the last window at the AC", func() bool {
+				u, _ := a.store.Uplinks(eui, 1)
+				return len(u) == 1 && u[0].PacketCnt == int64(ep.PacketCnt)
+			})
 			d4, err := a.node.QueueDownlink(ctx, eui, acstore.DownlinkRequest{UserData: []string{"B0"}})
 			if err != nil || d4.State != "held" {
 				t.Fatalf("held: %+v %v", d4, err)

@@ -86,10 +86,13 @@ func (b *BS) Sent() []Downlink {
 	return append([]Downlink(nil), b.sent...)
 }
 
-// window sends the first downlink of ep that fits the uplink counter: the next uplink
+// window picks the first downlink of ep that fits the uplink counter: the next uplink
 // then acknowledges it. A counter dependent downlink whose counters all lie behind
-// expires.
-func (b *BS) window(ctx context.Context, ep *EndPoint, packetCnt uint32) error {
+// expires. The base station picks before it forwards the uplink, so a window sends only
+// what was queued before its uplink, and a downlink that the uplink itself releases
+// waits for the next window. This keeps the tests deterministic. report sends the
+// results after the uplink.
+func (b *BS) window(ep *EndPoint, packetCnt uint32) (report func(context.Context)) {
 	key := ep.EUI.String()
 	var send, gone *Downlink
 	b.mu.Lock()
@@ -111,15 +114,17 @@ func (b *BS) window(ctx context.Context, ep *EndPoint, packetCnt uint32) error {
 		}
 	}
 	b.mu.Unlock()
-	if gone != nil {
-		b.result(ctx, gone, "expired", 0)
+	if send != nil {
+		ep.ackNext = !ep.MissDL
 	}
-	if send == nil {
-		return nil
+	return func(ctx context.Context) {
+		if gone != nil {
+			b.result(ctx, gone, "expired", 0)
+		}
+		if send != nil {
+			b.result(ctx, send, "sent", uint64(packetCnt))
+		}
 	}
-	ep.ackNext = !ep.MissDL
-	b.result(ctx, send, "sent", uint64(packetCnt))
-	return nil
 }
 
 // pick returns the payload for an uplink counter. behind is true when no entry can be
