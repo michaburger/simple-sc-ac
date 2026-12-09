@@ -9,7 +9,6 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"errors"
-	"fmt"
 	"net"
 	"sync"
 	"time"
@@ -97,7 +96,7 @@ func Dial(ctx context.Context, addr string, cfg Config) (*BS, error) {
 	if sch == nil { // other major version: frame and connect with the highest schema we have
 		vs := cfg.Schemas.Versions("bssci")
 		if len(vs) == 0 {
-			return nil, fmt.Errorf("sim-bs: no BSSCI schema loaded")
+			return nil, errors.New("sim-bs: no BSSCI schema loaded")
 		}
 		sch, _ = cfg.Schemas.Get("bssci", vs[len(vs)-1])
 	}

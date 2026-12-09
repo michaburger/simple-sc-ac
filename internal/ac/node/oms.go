@@ -3,6 +3,7 @@ package node
 import (
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -26,7 +27,7 @@ func CheckDecoder(d store.Decoder) (store.Decoder, error) {
 	if d.OMSKey != "" {
 		d.OMSKey = strings.ToUpper(strings.ReplaceAll(d.OMSKey, " ", ""))
 		if _, err := idt.ParseKey(d.OMSKey); err != nil {
-			return d, fmt.Errorf("omsKey: want 32 hex digits")
+			return d, errors.New("omsKey: want 32 hex digits")
 		}
 	}
 	if d.OMSAddress != "" {

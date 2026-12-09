@@ -14,7 +14,7 @@ type UplinkEvent struct {
 	// Duplicate is set for an uplink the AC has already received, e.g. through a second
 	// Service Center.
 	Duplicate bool
-	Blueprint *store.Blueprint   // nil: the end-point has none
+	Blueprint *store.Blueprint   // nil: not decoded with a blueprint
 	Decoded   *blueprint.Decoded // nil: not decoded
 }
 

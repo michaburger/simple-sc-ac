@@ -245,7 +245,7 @@ func events(ac *scaci.Server) bssci.Events {
 
 func acCommand(args []string) error {
 	if len(args) == 0 || args[0] != "add" {
-		return fmt.Errorf("usage: simple-sc ac add -eui EUI -address HOST:PORT [-csr FILE] [-name NAME] [-out bundle.json]")
+		return errors.New("usage: simple-sc ac add -eui EUI -address HOST:PORT [-csr FILE] [-name NAME] [-out bundle.json]")
 	}
 	fs := flag.NewFlagSet("ac add", flag.ContinueOnError)
 	cfgPath := fs.String("config", os.Getenv("SSCAC_CONFIG"), "configuration file (TOML), optional")
@@ -260,7 +260,7 @@ func acCommand(args []string) error {
 		return err
 	}
 	if *eui == "" || *address == "" {
-		return fmt.Errorf("-eui and -address are required")
+		return errors.New("-eui and -address are required")
 	}
 	cfg, err := loadConfig(*cfgPath)
 	if err != nil {
@@ -321,7 +321,7 @@ func loadConfig(path string) (config.SC, error) {
 
 func caCommand(args []string) error {
 	if len(args) == 0 || args[0] != "issue" {
-		return fmt.Errorf("usage: simple-sc ca issue -name NAME [-eui EUI] [-server -host H,...] [-out DIR]")
+		return errors.New("usage: simple-sc ca issue -name NAME [-eui EUI] [-server -host H,...] [-out DIR]")
 	}
 	fs := flag.NewFlagSet("ca issue", flag.ContinueOnError)
 	cfgPath := fs.String("config", os.Getenv("SSCAC_CONFIG"), "configuration file (TOML), optional")

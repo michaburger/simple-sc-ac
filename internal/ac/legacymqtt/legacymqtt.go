@@ -13,6 +13,7 @@
 package legacymqtt
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -150,23 +151,23 @@ func (o *Output) publishAll() {
 	}
 }
 
-// UplinkPayload returns the JSON of an uplink. components, meta and typeEui only with a
-// blueprint, components only if decoding worked.
+// UplinkPayload returns the JSON of an uplink. typeEui and meta only with a blueprint,
+// components only for a decoded uplink.
 func UplinkPayload(ev node.UplinkEvent) ([]byte, error) {
 	m := ev.Msg
 	cnt, _ := schema.AsUint64(m["packetCnt"])
 	format, _ := schema.AsUint64(m["format"])
 	data, _ := schema.AsBytes(m["userData"])
-	bytes := make([]int, len(data))
+	ints := make([]int, len(data))
 	for i, b := range data {
-		bytes[i] = int(b)
+		ints[i] = int(b)
 	}
 	bs, _ := m["baseStations"].([]any)
 	if bs == nil {
 		bs = []any{}
 	}
 	out := map[string]any{
-		"baseStations": bs, "cnt": cnt, "data": bytes, "format": format,
+		"baseStations": bs, "cnt": cnt, "data": ints, "format": format,
 		"dlOpen": boolOf(m["dlOpen"]), "responseExp": boolOf(m["responseExp"]), "dlAck": boolOf(m["dlAck"]),
 	}
 	if ev.Blueprint != nil {
@@ -196,10 +197,8 @@ func boolOf(v any) bool { b, _ := v.(bool); return b }
 
 // ParseRegister reads the body of the register topic into an end-point.
 func ParseRegister(body []byte) (store.EndPoint, error) {
-	var q map[string]any
-	dec := json.NewDecoder(strings.NewReader(string(body)))
-	dec.UseNumber()
-	if err := dec.Decode(&q); err != nil {
+	q, err := decodeObject(body)
+	if err != nil {
 		return store.EndPoint{}, err
 	}
 	eui, err := euiOf(q["eui"])
@@ -234,16 +233,22 @@ func ParseRegister(body []byte) (store.EndPoint, error) {
 	return ep, ep.Check()
 }
 
-// euiOf accepts an EUI as JSON integer or as text, upper or lower case.
+// decodeObject reads a JSON object, numbers as json.Number so that 64-bit EUIs stay exact.
+func decodeObject(body []byte) (map[string]any, error) {
+	var q map[string]any
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	err := dec.Decode(&q)
+	return q, err
+}
+
 // ParseDownlink reads the payload of a downlink topic: data as an array of byte values or
 // as hex, and optional format, prio, presched and cnt. cnt is the packet counter of the
 // uplink after which the data goes out, which makes the downlink counter dependent. The
 // AC chooses the queue ID itself, a queId in the payload is ignored.
 func ParseDownlink(body []byte) (store.DownlinkRequest, error) {
-	var q map[string]any
-	dec := json.NewDecoder(strings.NewReader(string(body)))
-	dec.UseNumber()
-	if err := dec.Decode(&q); err != nil {
+	q, err := decodeObject(body)
+	if err != nil {
 		return store.DownlinkRequest{}, err
 	}
 	var req store.DownlinkRequest
@@ -293,6 +298,7 @@ func ParseDownlink(body []byte) (store.DownlinkRequest, error) {
 	return req, nil
 }
 
+// euiOf accepts an EUI as JSON integer or as text, upper or lower case.
 func euiOf(v any) (idt.EUI64, error) {
 	switch x := v.(type) {
 	case json.Number:
@@ -349,10 +355,8 @@ func (o *Output) handle(topic string, body []byte) {
 		}
 		o.cfg.Log.Info("end-point registered over legacy MQTT", "epEui", ep.EUI)
 	case o.root + "/deregister":
-		var q map[string]any
-		dec := json.NewDecoder(strings.NewReader(string(body)))
-		dec.UseNumber()
-		if err := dec.Decode(&q); err != nil {
+		q, err := decodeObject(body)
+		if err != nil {
 			o.cfg.Log.Warn("legacy MQTT deregister refused", "err", err)
 			return
 		}
@@ -379,7 +383,7 @@ func (o *Output) Run(ctx context.Context) error {
 		ServerUrls:                    []*url.URL{u},
 		KeepAlive:                     30,
 		CleanStartOnInitialConnection: true,
-		ConnectRetryDelay:             5 * time.Second,
+		ReconnectBackoff:              autopaho.NewConstantBackoff(5 * time.Second),
 		ConnectUsername:               o.cfg.Username,
 		ConnectPassword:               []byte(o.cfg.Password),
 		OnConnectionUp: func(cm *autopaho.ConnectionManager, _ *paho.Connack) {

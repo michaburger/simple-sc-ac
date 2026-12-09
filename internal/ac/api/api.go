@@ -190,7 +190,7 @@ func (a *API) getEP(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) putEP(w http.ResponseWriter, r *http.Request) {
 	var q EndPointRequest
-	if err := rest.Decode(r.Body, &q); err != nil {
+	if err := rest.Decode(io.LimitReader(r.Body, 1<<16), &q); err != nil {
 		fail(w, 400, err)
 		return
 	}

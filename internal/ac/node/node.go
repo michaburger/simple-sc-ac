@@ -190,15 +190,12 @@ func (n *Node) AddServiceCenter(bundleJSON []byte) (onboard.Bundle, error) {
 		return b, err
 	}
 	n.mu.Lock()
-	old := n.clients[b.Name]
-	ctx := n.runCtx
+	old, stop, ctx := n.clients[b.Name], n.stops[b.Name], n.runCtx
 	n.mu.Unlock()
 	if old != nil {
-		n.mu.Lock()
-		if stop := n.stops[b.Name]; stop != nil {
+		if stop != nil {
 			stop()
 		}
-		n.mu.Unlock()
 		old.Disconnect(context.Background())
 	}
 	if err := n.load(filepath.Join(n.cfg.DataDir, "sc", b.Name)); err != nil {

@@ -73,7 +73,7 @@ func run() error {
 	flag.BoolVar(&lo.cleanup, "cleanup", false, "load test: remove the generated end-points from simple-ac at the end")
 	flag.Parse()
 	if lo.n > 0 && (len(eps) > 0 || *epFile != "") {
-		return fmt.Errorf("-endpoints generates its own end-points, leave out -ep and -ep-file")
+		return errors.New("-endpoints generates its own end-points, leave out -ep and -ep-file")
 	}
 	if *epFile != "" {
 		data, err := os.ReadFile(*epFile)
