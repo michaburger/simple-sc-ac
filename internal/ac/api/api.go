@@ -78,6 +78,8 @@ func (a *API) Handler() http.Handler {
 	m.HandleFunc("GET /api/blueprints/{typeEui}", a.getBlueprint)
 	m.HandleFunc("DELETE /api/blueprints/{typeEui}", a.deleteBlueprint)
 	m.HandleFunc("POST /api/blueprints/{typeEui}/decode", a.decodeBlueprint)
+	m.HandleFunc("POST /api/blueprints/{typeEui}/redecode", a.redecodeBlueprint)
+	m.HandleFunc("POST /api/endpoints/{eui}/redecode", a.redecodeEndPoint)
 	m.HandleFunc("PUT /api/endpoints/{eui}/blueprint", a.setEndPointBlueprint)
 	m.HandleFunc("PUT /api/endpoints/{eui}/decoder", a.setEndPointDecoder)
 	m.HandleFunc("POST /api/oms/decode", a.decodeOMS)

@@ -71,8 +71,11 @@ func TestACDefaults(t *testing.T) {
 	if err := Load(&cfg, "", []string{"SSCAC_ADMIN_LISTEN=127.0.0.1:9999", "SSCAC_IDLE_PING=1m"}); err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Admin.Listen != "127.0.0.1:9999" || cfg.IdlePing != time.Minute {
+	if cfg.Admin.Listen != "127.0.0.1:9999" || cfg.IdlePing != time.Minute || cfg.DLMaxBytes != 200 {
 		t.Fatalf("%+v", cfg)
+	}
+	if err := Load(&cfg, "", []string{"SSCAC_DL_MAX_BYTES=120"}); err != nil || cfg.DLMaxBytes != 120 {
+		t.Fatalf("dl_max_bytes: %v %d", err, cfg.DLMaxBytes)
 	}
 	sc := DefaultSC()
 	if err := Load(&sc, "", []string{"SSCAC_SCACI_BUFFER_MAX=5", "SSCAC_SCACI_LISTEN=:1"}); err != nil {

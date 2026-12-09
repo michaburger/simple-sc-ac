@@ -32,6 +32,8 @@ func (a *API) queueDownlink(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		fail(w, 404, err)
+	case errors.Is(err, node.ErrDownlinkTooLarge):
+		fail(w, 400, err)
 	case errors.Is(err, node.ErrInvalidDownlink):
 		fail(w, 422, err)
 	case errors.Is(err, node.ErrNoServiceCenter), errors.Is(err, scclient.ErrNotConnected):

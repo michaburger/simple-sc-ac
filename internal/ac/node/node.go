@@ -52,7 +52,12 @@ type Config struct {
 	// DedupWindow is how long an uplink of an end-point registered at several Service
 	// Centers waits for the same uplink from the others. 0: no waiting.
 	DedupWindow time.Duration
+	// DLMaxBytes is the largest downlink user data taken, 0: DefaultDLMaxBytes.
+	DLMaxBytes int
 }
+
+// DefaultDLMaxBytes is the downlink size limit of common base stations.
+const DefaultDLMaxBytes = 200
 
 // Node is a running Application Center.
 type Node struct {
@@ -70,6 +75,9 @@ type Node struct {
 
 // New loads the Service Centers from <data>/sc. A broken bundle is logged and skipped.
 func New(cfg Config) (*Node, error) {
+	if cfg.DLMaxBytes <= 0 {
+		cfg.DLMaxBytes = DefaultDLMaxBytes
+	}
 	n := &Node{cfg: cfg, clients: map[string]*scclient.Client{}, stops: map[string]context.CancelFunc{}, pending: map[string]*pendingUplink{}}
 	dirs, _ := filepath.Glob(filepath.Join(cfg.DataDir, "sc", "*", BundleFile))
 	for _, f := range dirs {
@@ -346,9 +354,19 @@ func (n *Node) Uplink(sc string, msg map[string]any) {
 	n.accept(sc, msg)
 }
 
+// flag returns a bool field of a message, nil if it is not there.
+func flag(msg map[string]any, name string) *bool {
+	b, ok := msg[name].(bool)
+	if !ok {
+		return nil
+	}
+	return &b
+}
+
 // accept stores an uplink, decodes it and passes it to the outputs. The same uplink
 // arriving again adds its receptions to the stored one and goes to the outputs as a
-// duplicate.
+// duplicate. An empty payload is stored with a note and not decoded. The dlAck flag
+// sets the state of the class A downlink sent in the window before.
 func (n *Node) accept(sc string, msg map[string]any) {
 	ep := euiText(msg["epEui"])
 	cnt, _ := schema.AsInt64(msg["packetCnt"])
@@ -365,8 +383,17 @@ func (n *Node) accept(sc string, msg map[string]any) {
 		return
 	}
 	before, _ := n.cfg.Store.StateOf(ep)
+	note := ""
+	if len(data) == 0 {
+		note = store.NoteEmpty
+		if before.Status == "detached" && before.DetachPacketCnt == cnt {
+			note = store.NoteDetach
+		}
+	}
+	ack := flag(msg, "dlAck")
 	id, fresh, err := n.cfg.Store.AddUplinkID(store.Uplink{SC: sc, EPEui: ep, PacketCnt: cnt, RxNs: rx, Format: format,
-		Payload: strings.ToUpper(hex.EncodeToString(data)), Receptions: recs})
+		Payload: strings.ToUpper(hex.EncodeToString(data)), Receptions: recs, DlOpen: flag(msg, "dlOpen"),
+		ResponseExp: flag(msg, "responseExp"), DlAck: ack, Duplicate: flag(msg, "duplicate"), Note: note})
 	if err != nil {
 		n.cfg.Log.Error("uplink not stored", "epEui", ep, "err", err)
 		return
@@ -383,14 +410,20 @@ func (n *Node) accept(sc string, msg map[string]any) {
 	if before.Status != "attached" {
 		n.emitChanged(ep) // an uplink means attached
 	}
+	if ack != nil {
+		n.acknowledge(ep, cnt-1, *ack, "dlAck", cnt)
+	}
 	if open, _ := msg["dlOpen"].(bool); open {
 		go n.release(sc, ep) // not on the connection goroutine, which reads the answer
 	}
-	bp, d := n.decode(id, known, format, data)
+	bp, d, _ := n.decode(id, known, format, data)
 	n.emitUplink(UplinkEvent{SC: sc, EndPoint: known, Msg: msg, Blueprint: bp, Decoded: d})
 }
 
-// EndPointStatus handles an end-point status from a Service Center.
+// EndPointStatus handles an end-point status from a Service Center. An over-the-air
+// attach (with attachCnt) starts a new session: the packet counter starts again and
+// downlinks of the old session are no longer acknowledged. An over-the-air detach keeps
+// its packet counter, to mark the empty detach uplink.
 func (n *Node) EndPointStatus(sc string, msg map[string]any) {
 	ep := euiText(msg["epEui"])
 	status, _ := msg["epStatus"].(string)
@@ -399,6 +432,25 @@ func (n *Node) EndPointStatus(sc string, msg map[string]any) {
 		bs, _ = recs[0]["bsEui"].(string)
 	}
 	_ = n.cfg.Store.SetStatus(ep, status, sc, bs)
+	attach, hasAttach := schema.AsInt64(msg["attachCnt"])
+	switch status {
+	case "attached":
+		if hasAttach {
+			if err := n.cfg.Store.Attached(ep, attach); err != nil {
+				n.cfg.Log.Warn("attach not stored", "epEui", ep, "err", err)
+			}
+		}
+	case "detached":
+		if cnt, ok := schema.AsInt64(msg["packetCnt"]); ok {
+			var a *int64
+			if hasAttach {
+				a = &attach
+			}
+			if err := n.cfg.Store.Detached(ep, a, cnt); err != nil {
+				n.cfg.Log.Warn("detach not stored", "epEui", ep, "err", err)
+			}
+		}
+	}
 	n.cfg.Log.Info("end-point status", "sc", sc, "epEui", ep, "status", status)
 	n.emitChanged(ep)
 }

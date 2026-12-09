@@ -111,7 +111,8 @@ payload as hex. `receptions` has one entry per base station that received it.
 | `POST /api/endpoints` | Add or replace an end-point and register it at every connected Service Center |
 | `GET /api/endpoints/{eui}` | One end-point |
 | `DELETE /api/endpoints/{eui}` | Deregister an end-point everywhere and remove it |
-| `GET /api/uplinks?ep={eui}&limit={n}` | The newest uplinks, default 50 |
+| `GET /api/uplinks?ep={eui}&limit={n}` | The newest uplinks, default 50, see [uplinks](#uplinks-of-simple-ac) |
+| `POST /api/endpoints/{eui}/redecode` | Decode the stored uplinks of an end-point again, see [blueprints](blueprints.md#decode-stored-uplinks-again) |
 | `GET /api/downlinks?ep={eui}&state={state}&limit={n}` | The newest downlinks, default 50 |
 | `GET /api/endpoints/{eui}/downlinks` | The downlinks of one end-point |
 | `POST /api/endpoints/{eui}/downlinks` | Queue a downlink, see [downlinks](downlinks.md) |
@@ -132,9 +133,10 @@ payload as hex. `receptions` has one entry per base station that received it.
 | `GET /api/blueprints/{typeEui}` | One blueprint, as it was added |
 | `DELETE /api/blueprints/{typeEui}` | Remove a blueprint |
 | `POST /api/blueprints/{typeEui}/decode` | Decode a payload, body `{"format":0,"payload":"0A 1B"}` |
+| `POST /api/blueprints/{typeEui}/redecode` | Decode the stored uplinks of all end-points with this blueprint again |
 | `PUT /api/endpoints/{eui}/blueprint` | Set the blueprint of an end-point, body `{"blueprint":"<typeEui>"}` |
 | `PUT /api/endpoints/{eui}/decoder` | Set the [OMS decoder](oms.md) of an end-point, body `{"decoder":"oms","omsKey":"<key>"}` |
-| `POST /api/oms/decode` | Decode a wireless M-Bus / OMS telegram, body `{"payload":"<hex>","omsKey":"<key>"}` |
+| `POST /api/oms/decode` | Decode a wireless M-Bus / OMS telegram, body `{"payload":"<hex>","omsKey":"<key>"}`, `"format":131` for OMS over mioty |
 
 The body of `POST /api/endpoints` has the same fields as on simple-sc, plus an optional
 `name` and `blueprint`, the `typeEui` of a stored blueprint, and `decoder`, `omsKey`
@@ -152,6 +154,32 @@ end-point shows `"omsKeySet": true`. An end-point shows where it is registered:
 
 `state` of a registration is `registered`, `pending` (the Service Center is not connected,
 it is registered after the next connect) or `failed` with an `error`.
+
+`state` of the end-point also has `lastPacketCnt`, and `attachCnt` once the Service
+Center reported an over-the-air attach or detach. After an attach `lastPacketCnt` is -1
+until the first uplink, because the end-point starts counting again.
+
+### Uplinks of simple-ac
+
+```json
+{
+  "id": 12,
+  "serviceCenter": "lab",
+  "epEui": "02-00-00-00-00-00-00-01",
+  "packetCnt": 42,
+  "format": 0,
+  "userData": "0A1B",
+  "dlOpen": true,
+  "responseExp": false,
+  "dlAck": true,
+  "values": { "temperature": 21.5 }
+}
+```
+
+`dlOpen`, `responseExp`, `dlAck` and `duplicate` are the flags the Service Center sent
+(`duplicate` only if it sent one). `values` are the decoded values, or `decodeError` says
+why decoding failed. An uplink with an empty payload is not decoded, it has `note`
+`"empty payload"`, or `"detach"` when it is the detach message of the end-point.
 
 ### Manufacturer keys
 

@@ -56,3 +56,34 @@ func TestDownlinkEndpoints(t *testing.T) {
 		t.Fatalf("reports: %d %s", code, body)
 	}
 }
+
+// The size limit (400), class z (422) and the warning for class b and c (class A delivery).
+func TestDownlinkLimits(t *testing.T) {
+	srv, _, _ := newAC(t, node.Config{DLMaxBytes: 4})
+	for eui, class := range map[string]string{"02-00-00-00-00-00-00-22": "a", "02-00-00-00-00-00-00-23": "c", "02-00-00-00-00-00-00-24": "z"} {
+		body := `{"epEui":"` + eui + `","nwkKey":"000102030405060708090A0B0C0D0E0F","class":"` + class + `"`
+		if class == "z" {
+			body += `,"preAttach":true,"shAddr":"0024"`
+		}
+		if code, b := do(t, "POST", srv.URL+"/api/endpoints", "application/json", body+"}"); code != 201 {
+			t.Fatalf("add %s: %d %s", class, code, b)
+		}
+	}
+	url := func(eui string) string { return srv.URL + "/api/endpoints/" + eui + "/downlinks" }
+	if code, body := do(t, "POST", url("02-00-00-00-00-00-00-22"), "", `{"data":"0102030405"}`); code != 400 || !strings.Contains(body, "5 bytes, the limit is 4") {
+		t.Fatalf("too large: %d %s", code, body)
+	}
+	if code, body := do(t, "POST", url("02-00-00-00-00-00-00-22"), "", `{"data":"01020304"}`); code != 201 || strings.Contains(body, "warning") || !strings.Contains(body, `"dlClass": "a"`) {
+		t.Fatalf("at the limit: %d %s", code, body)
+	}
+	if code, body := do(t, "POST", url("02-00-00-00-00-00-00-24"), "", `{"data":"01"}`); code != 422 || !strings.Contains(body, "class z") {
+		t.Fatalf("class z: %d %s", code, body)
+	}
+	code, body := do(t, "POST", url("02-00-00-00-00-00-00-23"), "", `{"data":"01"}`)
+	if code != 201 || !strings.Contains(body, `"warning": "`+node.WarnClassA+`"`) || !strings.Contains(body, `"dlClass": "a"`) {
+		t.Fatalf("class c: %d %s", code, body)
+	}
+	if code, body := do(t, "GET", url("02-00-00-00-00-00-00-23"), "", ""); code != 200 || !strings.Contains(body, node.WarnClassA) {
+		t.Fatalf("stored warning: %d %s", code, body)
+	}
+}

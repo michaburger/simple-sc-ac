@@ -29,25 +29,42 @@ type DownlinkRequest struct {
 
 // Downlink is one downlink and what became of it.
 type Downlink struct {
-	ID        int64           `json:"queId"`
-	EPEui     string          `json:"epEui"`
-	SC        string          `json:"serviceCenter"`
-	State     string          `json:"state"`
-	Request   DownlinkRequest `json:"request"`
-	Result    map[string]any  `json:"result,omitempty"`
-	Error     string          `json:"error,omitempty"`
-	CreatedNs int64           `json:"createdNs"`
-	UpdatedNs int64           `json:"updatedNs"`
+	ID      int64           `json:"queId"`
+	EPEui   string          `json:"epEui"`
+	SC      string          `json:"serviceCenter"`
+	State   string          `json:"state"`
+	Request DownlinkRequest `json:"request"`
+	// DlClass is the class the downlink is sent as. This version sends class A only.
+	DlClass string         `json:"dlClass"`
+	Result  map[string]any `json:"result,omitempty"`
+	Error   string         `json:"error,omitempty"`
+	// Warning is set when the downlink is taken but not delivered as asked, e.g. class A
+	// delivery for a class b or c end-point.
+	Warning string `json:"warning,omitempty"`
+	// Ack is set for the states acknowledged and unacknowledged.
+	Ack       *DownlinkAck `json:"ack,omitempty"`
+	CreatedNs int64        `json:"createdNs"`
+	UpdatedNs int64        `json:"updatedNs"`
 }
 
-// AddDownlink stores a new downlink and returns its queue ID.
-func (s *Store) AddDownlink(ep, state string, req DownlinkRequest) (int64, error) {
+// DownlinkAck is what decided the acknowledgement state of a class A downlink.
+type DownlinkAck struct {
+	// By is "dlAck" (the flag of the next uplink) or "dlRxAck" (a DL RX acknowledge).
+	By string `json:"by"`
+	// PacketCnt is the packet counter of the uplink that carried the acknowledgement.
+	PacketCnt  int64 `json:"packetCnt"`
+	ReceivedNs int64 `json:"receivedNs"`
+}
+
+// AddDownlink stores a new downlink and returns its queue ID. warning is kept with it,
+// empty for none.
+func (s *Store) AddDownlink(ep, state string, req DownlinkRequest, warning string) (int64, error) {
 	data, err := json.Marshal(req)
 	if err != nil {
 		return 0, err
 	}
 	t := now()
-	res, err := s.db.Exec(`INSERT INTO downlink (ep_eui, state, request, created_ns, updated_ns) VALUES (?, ?, ?, ?, ?)`, ep, state, string(data), t, t)
+	res, err := s.db.Exec(`INSERT INTO downlink (ep_eui, state, request, warning, created_ns, updated_ns) VALUES (?, ?, ?, ?, ?, ?)`, ep, state, string(data), warning, t, t)
 	if err != nil {
 		return 0, err
 	}
@@ -68,17 +85,22 @@ func (s *Store) SetDownlink(id int64, state, sc string, result map[string]any, e
 	return err
 }
 
-const dlCols = `id, ep_eui, sc_name, state, request, result, error, created_ns, updated_ns`
+const dlCols = `id, ep_eui, sc_name, state, request, result, error, warning, ack_by, ack_packet_cnt, ack_ns, created_ns, updated_ns`
 
 func scanDL(r scanner) (Downlink, error) {
 	var d Downlink
 	var req, res string
-	err := r.Scan(&d.ID, &d.EPEui, &d.SC, &d.State, &req, &res, &d.Error, &d.CreatedNs, &d.UpdatedNs)
+	var ack DownlinkAck
+	err := r.Scan(&d.ID, &d.EPEui, &d.SC, &d.State, &req, &res, &d.Error, &d.Warning, &ack.By, &ack.PacketCnt, &ack.ReceivedNs, &d.CreatedNs, &d.UpdatedNs)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, ErrNotFound
 	}
 	if err != nil {
 		return d, err
+	}
+	d.DlClass = "a"
+	if ack.By != "" {
+		d.Ack = &ack
 	}
 	_ = json.Unmarshal([]byte(req), &d.Request)
 	if res != "" && res != "{}" {
@@ -119,6 +141,51 @@ func (s *Store) Downlinks(ep, state string, limit int) ([]Downlink, error) {
 		out = append(out, d)
 	}
 	return out, rows.Err()
+}
+
+// SentDownlink returns the newest downlink of an end-point in state sent whose result is
+// class A ('a' or no dlClass) with this packet counter, and that was sent at or after
+// since (the start of the session). ErrNotFound if there is none.
+func (s *Store) SentDownlink(ep string, packetCnt, since int64) (Downlink, error) {
+	rows, err := s.db.Query(`SELECT `+dlCols+` FROM downlink WHERE ep_eui = ? AND state = 'sent' AND updated_ns >= ? ORDER BY id DESC`, ep, since)
+	if err != nil {
+		return Downlink{}, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		d, err := scanDL(rows)
+		if err != nil {
+			return d, err
+		}
+		if c, ok := d.Result["dlClass"]; ok && c != "a" {
+			continue
+		}
+		if n, ok := d.Result["packetCnt"].(float64); ok && int64(n) == packetCnt {
+			return d, nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return Downlink{}, err
+	}
+	return Downlink{}, ErrNotFound
+}
+
+// AckDownlink sets a sent downlink to acknowledged or unacknowledged. It returns false
+// if the downlink is no longer sent: the first acknowledgement sets the state, a second
+// one changes nothing.
+func (s *Store) AckDownlink(id int64, acked bool, by string, packetCnt int64) (bool, error) {
+	state := "unacknowledged"
+	if acked {
+		state = "acknowledged"
+	}
+	t := now()
+	res, err := s.db.Exec(`UPDATE downlink SET state = ?, ack_by = ?, ack_packet_cnt = ?, ack_ns = ?, updated_ns = ? WHERE id = ? AND state = 'sent'`,
+		state, by, packetCnt, t, t, id)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n == 1, nil
 }
 
 // HeldDownlink returns the oldest downlink the AC holds for an end-point.

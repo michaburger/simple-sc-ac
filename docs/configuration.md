@@ -95,6 +95,7 @@ Centers are not in the configuration, they are the bundles in `data/sc`, added w
 | `response_timeout` | `SSCAC_RESPONSE_TIMEOUT` | `5s` | How long to wait for an answer of a Service Center |
 | `idle_ping` | `SSCAC_IDLE_PING` | `10s` | Ping after this much silence |
 | `dedup_window` | `SSCAC_DEDUP_WINDOW` | `500ms` | With an end-point at several Service Centers: how long to wait for the same uplink from the others |
+| `dl_max_bytes` | `SSCAC_DL_MAX_BYTES` | `200` | Largest downlink payload in bytes. Larger ones are refused with `400`, see [downlinks](downlinks.md#limits) |
 | `[admin] listen` | `SSCAC_ADMIN_LISTEN` | `127.0.0.1:8108` | Address of the REST interface, `-` switches it off |
 
 ### `[passport]` End-Point Passport import
