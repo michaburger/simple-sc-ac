@@ -37,6 +37,17 @@ set with `SSCAC_STATUS_SC_URL` and `SSCAC_STATUS_AC_URL`, all settings are in
 
 A program without an address is not shown.
 
+The end-point table of the Service Center shows the last uplink, the uplinks simple-sc
+dropped (not attached / replay) and a diagnosis. Hover over it for the advice:
+
+| Diagnosis | What to check |
+|---|---|
+| No uplink since attPrp | The base stations know the end-point, but nothing arrived since. Check the EUI, the key and the short address in the device |
+| Replay drops | The device sends an old packet counter. If it restarted its counter, [reset it](rest-api.md#packet-counter-reset) |
+| Uplinks while not attached | The device thinks it is attached. Detach it locally and attach it again |
+
+A downlink the Service Center refused shows its error code and message.
+
 ## Admin pass-through
 
 With `SSCAC_STATUS_ADMIN_LISTEN` set, for example to `:8081`, simple-status opens a second

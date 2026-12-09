@@ -203,7 +203,10 @@ func (e *Engine) Run(ctx context.Context, rw io.ReadWriteCloser) error {
 	for {
 		payload, err := r.ReadFrame()
 		if err != nil {
-			if !errors.Is(err, io.EOF) && ctx.Err() == nil {
+			e.mu.Lock()
+			local := e.closed // Close was called: a clean end, not a read error
+			e.mu.Unlock()
+			if !errors.Is(err, io.EOF) && ctx.Err() == nil && !local {
 				runErr = err
 			}
 			break

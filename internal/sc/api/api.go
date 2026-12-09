@@ -55,6 +55,7 @@ func (a *API) Handler() http.Handler {
 	m.HandleFunc("GET /api/uplinks", a.uplinks)
 	m.HandleFunc("GET /api/downlinks", a.downlinks)
 	m.HandleFunc("POST /api/endpoints/{eui}/dlrxstatus", a.dlRxStatus)
+	m.HandleFunc("POST /api/endpoints/{eui}/reset-packet-counter", a.resetPacketCounter)
 	m.HandleFunc("GET /api/applicationcenters", a.listAC)
 	m.HandleFunc("POST /api/applicationcenters", a.addAC)
 	m.HandleFunc("POST /api/applicationcenters/{eui}/enable", a.setAC("enabled"))
@@ -86,8 +87,13 @@ func (a *API) status(w http.ResponseWriter, _ *http.Request) {
 	if a.SCACI != nil {
 		acs = a.SCACI.Connected()
 	}
+	var unknown int64
+	if a.BSSCI != nil {
+		unknown = a.BSSCI.DroppedUnknown()
+	}
 	reply(w, 200, map[string]any{"program": "simple-sc", "version": buildinfo.Version, "scEui": a.SCEui.String(),
-		"bssci": a.BSSCI != nil, "connected": conn, "applicationCenters": acs, "endPoints": len(eps), "attached": att})
+		"bssci": a.BSSCI != nil, "connected": conn, "applicationCenters": acs, "endPoints": len(eps), "attached": att,
+		"uplinksDroppedUnknown": unknown})
 }
 
 func (a *API) listBS(w http.ResponseWriter, _ *http.Request) {
@@ -232,6 +238,27 @@ func (a *API) dlRxStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, 202, map[string]any{"queried": eui})
+}
+
+// resetPacketCounter makes the SC accept the next uplink of an end-point whatever its
+// packet counter, for a class Z end-point that restarted its counter, and sends attPrp
+// again to every base station.
+func (a *API) resetPacketCounter(w http.ResponseWriter, r *http.Request) {
+	eui := r.PathValue("eui")
+	if a.BSSCI == nil {
+		fail(w, 409, errors.New("no BSSCI"))
+		return
+	}
+	ep, err := a.BSSCI.ResetPacketCounter(eui)
+	if err != nil {
+		code := 500
+		if errors.Is(err, registry.ErrNotFound) {
+			code = 404
+		}
+		fail(w, code, err)
+		return
+	}
+	reply(w, 200, ep)
 }
 
 func (a *API) listAC(w http.ResponseWriter, _ *http.Request) {

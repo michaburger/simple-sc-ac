@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/michaburger/simple-sc-ac/internal/common/idt"
@@ -91,10 +92,14 @@ type Server struct {
 	mem      *version.Memory
 	dedup    *dedup
 
-	mu       sync.Mutex
-	sessions map[string]*Session // by bsEui text
-	attaches map[string]attachClaim
-	retained session.Retained
+	mu         sync.Mutex
+	sessions   map[string]*Session // by bsEui text
+	attaches   map[string]attachClaim
+	detaches   map[string]attachClaim
+	replayWarn map[string]time.Time // last WARN of a replay drop per end-point
+	retained   session.Retained
+
+	droppedUnknown atomic.Int64
 }
 
 type attachClaim struct {
@@ -128,7 +133,8 @@ func New(cfg Config) (*Server, error) {
 	if cfg.SessionRetention == 0 {
 		cfg.SessionRetention = 48 * time.Hour
 	}
-	s := &Server{cfg: cfg, versions: vs, mem: version.NewMemory(), sessions: map[string]*Session{}, attaches: map[string]attachClaim{}}
+	s := &Server{cfg: cfg, versions: vs, mem: version.NewMemory(), sessions: map[string]*Session{}, attaches: map[string]attachClaim{},
+		detaches: map[string]attachClaim{}, replayWarn: map[string]time.Time{}}
 	s.retained.Retention = cfg.SessionRetention
 	s.dedup = newDedup(cfg.DedupWindow, s.storeUplink)
 	return s, nil
@@ -166,6 +172,7 @@ type Session struct {
 	once                     sync.Once
 	mu                       sync.Mutex
 	pending                  map[int64]pendingAttach // attach opId -> data, committed on attCmp
+	pendingDet               map[int64]pendingDetach // detach opId -> data, committed on detCmp
 	log                      *slog.Logger
 
 	bsUuid, scUuid []byte
@@ -292,8 +299,12 @@ func (s *Server) handle(ctx context.Context, raw net.Conn) {
 	err = eng.Run(runCtx, rc)
 	close(done)
 	s.drop(sess)
-	if conErr == nil {
+	switch {
+	case conErr != nil:
+	case err != nil:
 		log.Info("base station disconnected", "err", err)
+	default: // a clean close has no error to report (E23)
+		log.Info("base station disconnected")
 	}
 }
 
@@ -458,6 +469,19 @@ func (sess *Session) complete(op *schema.Operation, opID int64, msg map[string]a
 		sess.mu.Unlock()
 		if ok && err == nil {
 			sess.srv.commitAttach(sess, pa)
+		}
+	case "det":
+		sess.mu.Lock()
+		pd, ok := sess.pendingDet[opID]
+		delete(sess.pendingDet, opID)
+		sess.mu.Unlock()
+		switch {
+		case !ok: // refused, or a repeated detach of a detached end-point
+		case err != nil:
+			sess.srv.releaseDetach(pd.eui, sess.BSEui)
+			sess.log.Warn("detach not completed by the base station, the end-point stays attached", "epEui", pd.eui, "err", err)
+		default:
+			sess.srv.commitDetach(sess, pd)
 		}
 	case "discon":
 		sess.eng.Close()

@@ -23,13 +23,21 @@ func (sess *session) ownedEndPoint(msg map[string]any) (string, *engine.OpError)
 	return eui, nil
 }
 
+// onDownlinkQueue forwards a dlDataQue to the BSSCI side. Requests refused here are kept
+// in the registry with state failed, as the BSSCI side does with the ones it refuses.
 func (sess *session) onDownlinkQueue(msg map[string]any) (map[string]any, *engine.OpError) {
 	eui, oe := sess.ownedEndPoint(msg)
-	if oe != nil {
-		return nil, oe
+	if oe == nil && sess.srv.cfg.BSSCI == nil {
+		oe = engine.Errorf(engine.EOPNOTSUPP, "No Base Station available for DL")
 	}
-	if sess.srv.cfg.BSSCI == nil {
-		return nil, engine.Errorf(engine.EOPNOTSUPP, "No Base Station available for DL")
+	if oe != nil {
+		que, _ := schema.AsInt64(msg["queId"])
+		bs := ""
+		if u, ok := schema.AsUint64(msg["bsEui"]); ok {
+			bs = idt.EUI64(u).String()
+		}
+		_ = sess.srv.cfg.Registry.AddFailedDownlink(registry.Downlink{ACEui: sess.ACEui, ACQueID: que, EPEui: eui, BSEui: bs}, oe.Code, oe.Message)
+		return nil, oe
 	}
 	if oe := sess.srv.cfg.BSSCI.QueueDownlink(context.Background(), sess.ACEui, eui, msg); oe != nil {
 		return nil, oe

@@ -85,6 +85,25 @@ function best(receptions) {
 const num = (v, unit) => (v == null ? '<span class="muted">–</span>' : esc(Number(v).toFixed(1)) + (unit ? " " + unit : ""));
 const shortEui = (e) => (e ? "…" + String(e).slice(-5) : "");
 
+// dropped shows the uplinks the SC dropped: end-point not attached / packet counter replay.
+const dropped = (e) => (e.uplinksDroppedDetached || e.uplinksDroppedReplay ?
+  st((e.uplinksDroppedDetached || 0) + " / " + (e.uplinksDroppedReplay || 0), "warn") : '<span class="muted">0 / 0</span>');
+
+// epDiag explains an end-point that the SC does not hear or whose uplinks it drops. The
+// advice is in the tooltip, docs/status-page.md has the table.
+function epDiag(e) {
+  const out = [];
+  const note = (text, advice) => out.push('<span title="' + esc(advice) + '">' + esc(text) + "</span>");
+  if (e.state === "attached" && e.attPrpAt && (!e.lastUplinkAt || e.attPrpAt > e.lastUplinkAt)) {
+    note("No uplink since attPrp", "The base stations know the end-point since the attPrp, nothing arrived since. Check the EUI, key and short address in the device");
+  }
+  if (e.uplinksDroppedReplay) {
+    note("Replay drops", "Old packet counters. If the device reset its counter: POST /api/endpoints/{eui}/reset-packet-counter");
+  }
+  if (e.uplinksDroppedDetached) note("Uplinks while not attached", "The device thinks it is attached. Detach it locally and attach it again");
+  return out.join("<br>");
+}
+
 async function renderSC() {
   const [status, bs, ep, ul, dl, acs, usage] = await Promise.all([
     get("sc/api/status"), get("sc/api/basestations"), get("sc/api/endpoints"), get("sc/api/uplinks?limit=50"),
@@ -109,7 +128,8 @@ async function renderSC() {
   const attached = epl.filter((e) => e.state === "attached").length;
   tiles("sc-tiles", [
     { k: "Base stations", v: bsConn + "<small> / " + bsl.length + "</small>", n: "connected" + (bsPending ? " · " + bsPending + " pending" : ""), alert: bsPending > 0 },
-    { k: "End-points", v: attached + "<small> / " + epl.length + "</small>", n: "attached / known" },
+    { k: "End-points", v: attached + "<small> / " + epl.length + "</small>", n: "attached / known" +
+      (status.uplinksDroppedUnknown ? " · " + status.uplinksDroppedUnknown + " uplinks of unknown EUIs" : ""), alert: status.uplinksDroppedUnknown > 0 },
     { k: "Application Centers", v: acl.filter((a) => a.connected).length + "<small> / " + acl.length + "</small>", n: "connected" },
     { k: "Uplinks today", v: esc(upToday), n: "UTC day, from the usage counters" },
     { k: "Downlinks today", v: esc(dlToday), n: "sent" },
@@ -139,11 +159,12 @@ async function renderSC() {
     '</td><td class="num">' + s.del + '</td><td class="num">' + s.dl + '</td><td class="num">' + s.reg + "</td></tr>");
 
   $("sc-ep-count").textContent = epl.length;
-  rows("sc-ep", epl, 8, (e) => "<tr><td>" + stateMark(e.state) + '</td><td class="eui">' + esc(e.epEui) + "</td><td>" +
+  rows("sc-ep", epl, 11, (e) => "<tr><td>" + stateMark(e.state) + '</td><td class="eui">' + esc(e.epEui) + "</td><td>" +
     esc(e.ownerAc ? acName[e.ownerAc] || e.ownerAc : "local") + '</td><td class="mono">' +
     (e.shAddr ? esc(e.shAddr) : "–") + "</td><td>" + esc(String(e.class || "").toUpperCase()) +
     '</td><td class="num">' + (e.attachCnt >= 0 ? esc(e.attachCnt) : "–") + '</td><td class="num">' + (e.lastPacketCnt >= 0 ? esc(e.lastPacketCnt) : "–") +
-    "</td><td>" + esc(bsName[e.attachedVia] || e.attachedVia || "") + "</td></tr>");
+    "</td><td>" + esc(bsName[e.attachedVia] || e.attachedVia || "") + "</td><td>" + ago(e.lastUplinkAt) +
+    '</td><td class="num">' + dropped(e) + '</td><td class="wrapok reason">' + epDiag(e) + "</td></tr>");
 
   rows("sc-ul", ull, 8, (u) => {
     const b = best(u.receptions);
@@ -154,7 +175,7 @@ async function renderSC() {
 
   rows("sc-dl", dl || [], 4, (d) => '<tr><td class="mono">' + clock(d.createdNs) + '</td><td class="eui">' + esc(d.epEui) + "</td><td>" +
     st(d.state, d.state === "sent" ? "" : d.state === "queued" ? "warn" : "off") + '</td><td class="mono muted">' +
-    esc(d.result ? JSON.stringify(d.result) : "") + "</td></tr>");
+    esc(d.state === "failed" ? "error " + d.errorCode + ": " + d.error : d.result ? JSON.stringify(d.result) : "") + "</td></tr>");
 }
 
 async function renderAC() {

@@ -320,14 +320,25 @@ func (b *BS) Uplink(ctx context.Context, ep *EndPoint, packetCnt uint32, data []
 	return nil
 }
 
-// Detach sends a detach request of ep. The end-point signature is not defined in the
-// documents available, so it is zeros.
+// Detach sends a detach request of ep with the packet counter ep.PacketCnt. The end-point
+// signature is not defined in the documents available, so it is zeros.
 func (b *BS) Detach(ctx context.Context, ep *EndPoint, snr, rssi float64) error {
+	return b.DetachCheck(ctx, ep, snr, rssi, nil)
+}
+
+// DetachCheck is Detach with a function that runs after detRsp and before detCmp. When it
+// returns an error, the base station answers with that error instead of detCmp, as it
+// would when it cannot send the Detach Accept.
+func (b *BS) DetachCheck(ctx context.Context, ep *EndPoint, snr, rssi float64, beforeCmp func() *engine.OpError) error {
 	op := b.sch.Operations["det"]
-	_, err := b.eng.Call(ctx, "det", b.sch.Fit(op, schema.Init, map[string]any{
+	var check func(map[string]any) *engine.OpError
+	if beforeCmp != nil {
+		check = func(map[string]any) *engine.OpError { return beforeCmp() }
+	}
+	_, err := b.eng.CallCheck(ctx, "det", b.sch.Fit(op, schema.Init, map[string]any{
 		"epEui": uint64(ep.EUI), "rxTime": uint64(time.Now().UnixNano()), "packetCnt": uint64(ep.PacketCnt),
 		"snr": snr, "rssi": rssi, "sign": []byte{0, 0, 0, 0},
-	}))
+	}), check)
 	return err
 }
 

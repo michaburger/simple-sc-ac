@@ -42,6 +42,10 @@ func TestDownlinkClassA(t *testing.T) {
 			if err != nil || d.State != "failed" || d.Error == "" {
 				t.Fatalf("downlink without a base station: %+v %v", d, err)
 			}
+			// the SC keeps the refused request (E44)
+			if sl, _ := s.reg.Downlinks(eui, 10); len(sl) != 1 || sl[0].State != "failed" || sl[0].ErrorCode != 95 || sl[0].ACQueID != d.ID || sl[0].Error == "" {
+				t.Fatalf("refused downlink at the SC %+v", sl)
+			}
 
 			b := dialBSWith(t, s, 0x02000000000000B1, ver, 1500*time.Millisecond)
 			ep := &bs.EndPoint{EUI: epEUI, NwkKey: mustKey(t)}
@@ -67,7 +71,7 @@ func TestDownlinkClassA(t *testing.T) {
 			if q := b.Queued(eui); len(q) != 1 || string(q[0].UserData[0]) != "\xc0\xff\xee" {
 				t.Fatalf("base station queue %+v", q)
 			}
-			if sl, _ := s.reg.Downlinks(eui, 10); len(sl) != 1 || sl[0].ACQueID != d.ID || sl[0].BSEui != "02-00-00-00-00-00-00-B1" {
+			if sl, _ := s.reg.Downlinks(eui, 10); len(sl) != 2 || sl[0].ACQueID != d.ID || sl[0].BSEui != "02-00-00-00-00-00-00-B1" || sl[0].State != "queued" {
 				t.Fatalf("SC downlinks %+v", sl)
 			}
 			ep.DlOpen = true

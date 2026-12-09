@@ -121,6 +121,18 @@ and network key, see the [REST interface](rest-api.md). An end-point that sends 
 attaching first (unidirectional, class Z) is added with `"preAttach": true` and its short
 address, and simple-sc passes it to all base stations at once.
 
+## Several base stations
+
+An end-point is often heard by more than one base station. simple-sc merges the copies of
+one uplink into one. For an attach or a detach over the air, simple-sc lets only the first
+base station answer the end-point. The others get error 115 (EINPROGRESS) "Attachment
+handled by other Base Station" or "Detachment handled by other Base Station". Two answers
+in the same downlink window would collide, and the end-point would get none.
+
+simple-sc changes the end-point to detached only when the answering base station completes
+the detach. If it does not, the end-point stays attached, as the device does. An end-point
+that repeats a detach after simple-sc detached it gets the answer again.
+
 ## When it does not connect
 
 | Symptom in the log of simple-sc | Cause |
