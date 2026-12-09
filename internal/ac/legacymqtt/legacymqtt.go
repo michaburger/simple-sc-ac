@@ -221,7 +221,7 @@ func ParseRegister(body []byte) (store.EndPoint, error) {
 		if !ok || err != nil {
 			return ep, errors.New("shAddr: want a number from 0 to 65535")
 		}
-		s := int(sh)
+		s := idt.ShortAddr(sh)
 		ep.ShAddr = &s
 	}
 	if v, ok := q["typeEui"]; ok {

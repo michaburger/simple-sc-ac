@@ -8,12 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"reflect"
 	"strconv"
 
 	"github.com/michaburger/simple-sc-ac/internal/common/buildinfo"
 	"github.com/michaburger/simple-sc-ac/internal/common/idt"
 	"github.com/michaburger/simple-sc-ac/internal/common/labca"
+	"github.com/michaburger/simple-sc-ac/internal/common/rest"
 	"github.com/michaburger/simple-sc-ac/internal/sc/bssci"
 	"github.com/michaburger/simple-sc-ac/internal/sc/registry"
 	"github.com/michaburger/simple-sc-ac/internal/sc/scaci"
@@ -64,20 +64,9 @@ func (a *API) Handler() http.Handler {
 	return m
 }
 
-func reply(w http.ResponseWriter, code int, v any) {
-	if rv := reflect.ValueOf(v); rv.Kind() == reflect.Slice && rv.IsNil() {
-		v = []any{} // an empty list is [], not null
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(code)
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	_ = enc.Encode(v)
-}
+func reply(w http.ResponseWriter, code int, v any) { rest.Reply(w, code, v) }
 
-func fail(w http.ResponseWriter, code int, err error) {
-	reply(w, code, map[string]string{"error": err.Error()})
-}
+func fail(w http.ResponseWriter, code int, err error) { rest.Fail(w, code, err) }
 
 func (a *API) status(w http.ResponseWriter, _ *http.Request) {
 	var conn []map[string]string
@@ -174,7 +163,7 @@ func (a *API) putEP(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, err)
 			return
 		}
-		v := int(sh)
+		v := idt.ShortAddr(sh)
 		e.ShAddr = &v
 	}
 	if err := a.Reg.PutEndPoint(e); err != nil {
@@ -222,9 +211,6 @@ func (a *API) downlinks(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		fail(w, 500, err)
 		return
-	}
-	if l == nil {
-		l = []registry.Downlink{}
 	}
 	reply(w, 200, l)
 }

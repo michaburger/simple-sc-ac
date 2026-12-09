@@ -22,6 +22,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/michaburger/simple-sc-ac/internal/common/rest"
 )
 
 //go:embed web
@@ -52,7 +54,7 @@ func Handler(c Config) http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok\n") })
 	m.HandleFunc("GET /config.json", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Type", rest.ContentType)
 		_ = json.NewEncoder(w).Encode(map[string]any{"version": c.Version, "sc": c.SCURL != "", "ac": c.ACURL != ""})
 	})
 	for prefix, upstream := range map[string]string{"sc": c.SCURL, "ac": c.ACURL} {
@@ -132,7 +134,7 @@ func proxy(client *http.Client, prefix, upstream string, write bool, log *slog.L
 		resp, err := client.Do(req)
 		if err != nil {
 			log.Debug("upstream not reachable", "upstream", base.Host, "err", err)
-			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Content-Type", rest.ContentType)
 			w.WriteHeader(http.StatusBadGateway)
 			_ = json.NewEncoder(w).Encode(map[string]string{"error": "not reachable"})
 			return

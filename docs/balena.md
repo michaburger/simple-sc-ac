@@ -39,6 +39,10 @@ From the root of this repository:
 balena push <your-org>/<your-fleet>
 ```
 
+balena builds take no build arguments, so the programs show the `version` of
+`balena.yml`. Raise it before you push a new release, then the status page tells the
+releases apart.
+
 | Service | Port on the device | What |
 |---|---|---|
 | `sc` | `16107` | Base stations (BSSCI) |

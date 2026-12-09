@@ -112,15 +112,45 @@ func TestEmptyListsAreArrays(t *testing.T) {
 	defer reg.Close()
 	srv := httptest.NewServer((&API{Reg: reg}).Handler())
 	defer srv.Close()
-	for _, path := range []string{"/api/endpoints", "/api/basestations", "/api/applicationcenters"} {
+	get := func(path string) string {
 		r, err := http.Get(srv.URL + path)
 		if err != nil {
 			t.Fatal(err)
 		}
 		b, _ := io.ReadAll(r.Body)
 		r.Body.Close()
-		if got := strings.TrimSpace(string(b)); got != "[]" {
+		if ct := r.Header.Get("Content-Type"); ct != "application/json; charset=utf-8" {
+			t.Errorf("%s: Content-Type %q", path, ct)
+		}
+		return strings.TrimSpace(string(b))
+	}
+	for _, path := range []string{"/api/endpoints", "/api/basestations", "/api/applicationcenters", "/api/uplinks", "/api/downlinks"} {
+		if got := get(path); got != "[]" {
 			t.Errorf("%s: %q, want []", path, got)
 		}
+	}
+	st := get("/api/status")
+	if strings.Contains(st, "null") || !strings.Contains(st, `"connected": []`) || !strings.Contains(st, `"applicationCenters": []`) {
+		t.Errorf("status: %s", st)
+	}
+}
+
+func TestShortAddrIsHex(t *testing.T) {
+	reg, err := registry.Open(filepath.Join(t.TempDir(), "sc.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reg.Close()
+	srv := httptest.NewServer((&API{Reg: reg}).Handler())
+	defer srv.Close()
+	r, err := http.Post(srv.URL+"/api/endpoints", "application/json", strings.NewReader(
+		`{"epEui":"02-00-00-00-00-00-00-03","nwkKey":"000102030405060708090A0B0C0D0E0F","class":"z","preAttach":true,"shAddr":"1A2B"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(r.Body)
+	r.Body.Close()
+	if r.StatusCode != 201 || !strings.Contains(string(b), `"shAddr": "1A2B"`) {
+		t.Errorf("%d %s", r.StatusCode, b)
 	}
 }

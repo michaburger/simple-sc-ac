@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/michaburger/simple-sc-ac/internal/common/idt"
 )
 
 func open(t *testing.T) *Store {
@@ -105,7 +107,7 @@ func TestPassportKeysAndImports(t *testing.T) {
 
 func TestEndPointPassportFields(t *testing.T) {
 	s := open(t)
-	sh := 0x1234
+	sh := idt.ShortAddr(0x1234)
 	e := EndPoint{EUI: "70-B3-D5-67-70-00-00-01", Class: "c", NwkKey: "0123456789ABCDEF0123456789ABCDEF", ShAddr: &sh,
 		Profile: "eu1", RegExtra: map[string]any{"syncUphold": 4, "densityC": true}, AppKey: "FEDCBA9876543210FEDCBA9876543210",
 		Source: "passport", ProtocolDescriptor: "mioty.blueprint", Passport: []byte(`{"epClass":"c"}`)}

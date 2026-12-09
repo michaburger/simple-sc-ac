@@ -10,6 +10,12 @@ and [two Service Centers with one Application Center](#topology-c-two-service-ce
 docker compose -f deploy/compose/docker-compose.yml up -d --build
 ```
 
+The programs show the version `dev`. To build them with the git commit as version:
+
+```sh
+VERSION=$(git describe --tags --always) docker compose -f deploy/compose/docker-compose.yml up -d --build
+```
+
 | Port | What |
 |---|---|
 | `16107` | Base stations connect here |

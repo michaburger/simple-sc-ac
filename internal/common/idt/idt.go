@@ -109,6 +109,19 @@ type ShortAddr uint16
 
 func (a ShortAddr) String() string { return fmt.Sprintf("%04X", uint16(a)) }
 
+// MarshalText returns the text form, so JSON shows "1A2B" and not a number.
+func (a ShortAddr) MarshalText() ([]byte, error) { return []byte(a.String()), nil }
+
+// UnmarshalText parses the strict text form.
+func (a *ShortAddr) UnmarshalText(b []byte) error {
+	v, err := ParseShortAddr(string(b))
+	if err != nil {
+		return err
+	}
+	*a = v
+	return nil
+}
+
 // ParseShortAddr parses the strict text form.
 func ParseShortAddr(s string) (ShortAddr, error) {
 	if len(s) != 4 || !isUpperHex(s) {

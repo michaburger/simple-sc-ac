@@ -16,6 +16,7 @@ import (
 	"github.com/michaburger/simple-sc-ac/internal/ac/store"
 	"github.com/michaburger/simple-sc-ac/internal/common/buildinfo"
 	"github.com/michaburger/simple-sc-ac/internal/common/idt"
+	"github.com/michaburger/simple-sc-ac/internal/common/rest"
 )
 
 // API serves the endpoints.
@@ -84,17 +85,9 @@ func (a *API) Handler() http.Handler {
 	return m
 }
 
-func reply(w http.ResponseWriter, code int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(code)
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	_ = enc.Encode(v)
-}
+func reply(w http.ResponseWriter, code int, v any) { rest.Reply(w, code, v) }
 
-func fail(w http.ResponseWriter, code int, err error) {
-	reply(w, code, map[string]string{"error": err.Error()})
-}
+func fail(w http.ResponseWriter, code int, err error) { rest.Fail(w, code, err) }
 
 func (a *API) infos() []scclient.Info {
 	var out []scclient.Info
@@ -219,7 +212,7 @@ func (a *API) putEP(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, err)
 			return
 		}
-		v := int(sh)
+		v := idt.ShortAddr(sh)
 		e.ShAddr = &v
 	}
 	if _, err := a.Node.AddEndPoint(r.Context(), e); err != nil {

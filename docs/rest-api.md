@@ -1,8 +1,12 @@
 # REST interface
 
 Both programs have a small REST interface for administration: simple-sc on
-`127.0.0.1:8107`, simple-ac on `127.0.0.1:8108`. All answers are JSON. They have no
-authentication: keep them on your own computer or a private network.
+`127.0.0.1:8107`, simple-ac on `127.0.0.1:8108`. They have no authentication: keep them
+on your own computer or a private network.
+
+All answers are JSON with `Content-Type: application/json; charset=utf-8`. An empty list
+is `[]`, never `null`, also inside an object. Identifiers use their text form: EUI-64 as
+`70-B3-D5-...`, short addresses as 4 upper case hex digits, e.g. `"shAddr": "1A2B"`.
 
 - [simple-sc](#simple-sc)
 - [simple-ac](#simple-ac)

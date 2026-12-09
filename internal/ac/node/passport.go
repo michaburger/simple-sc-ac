@@ -224,7 +224,7 @@ func EndPointOf(rec *passport.Record, old *store.EndPoint) (store.EndPoint, erro
 		if err != nil {
 			return ep, err
 		}
-		v := int(sh)
+		v := idt.ShortAddr(sh)
 		ep.ShAddr = &v
 	}
 	ep.PreAttach, _ = f["preAttach"].(bool)

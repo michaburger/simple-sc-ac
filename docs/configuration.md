@@ -125,6 +125,18 @@ signed and the keys to be encrypted. simple-ac logs a warning at start when one 
 | `accept_register` | `SSCAC_LEGACY_MQTT_ACCEPT_REGISTER` | `true` | Add and remove end-points over `register` and `deregister` |
 | `accept_downlink` | `SSCAC_LEGACY_MQTT_ACCEPT_DOWNLINK` | `true` | Queue downlinks over `mioty/<ac>/<ep>/downlink` |
 
+## Version
+
+The version that `-version`, the log at the start and `GET /api/status` show comes from
+the build, not from the configuration. A build without it shows `dev`.
+
+| Build | How to set the version |
+|---|---|
+| `go build` | `-ldflags "-X github.com/michaburger/simple-sc-ac/internal/common/buildinfo.Version=1.2.3"` |
+| Docker image | `--build-arg VERSION=1.2.3` |
+| Docker Compose | `VERSION` in the environment of `docker compose`, see [compose](compose.md) |
+| balena | `version` in `balena.yml`, see [balena](balena.md#3-push-the-release) |
+
 ## simple-status
 
 The [status page](status-page.md) uses the same mechanism: `-config status.toml` or

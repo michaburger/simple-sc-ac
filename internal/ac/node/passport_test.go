@@ -8,6 +8,7 @@ import (
 	"github.com/michaburger/simple-sc-ac/internal/ac/passport"
 	"github.com/michaburger/simple-sc-ac/internal/ac/scclient"
 	"github.com/michaburger/simple-sc-ac/internal/ac/store"
+	"github.com/michaburger/simple-sc-ac/internal/common/idt"
 )
 
 func record(fields string) *passport.Record {
@@ -47,7 +48,7 @@ func TestEndPointOfClassC(t *testing.T) {
 }
 
 func TestEndPointOfPreAttachAndCounters(t *testing.T) {
-	sh := 1
+	sh := idt.ShortAddr(1)
 	old := &store.EndPoint{Name: "kept", AttachCnt: 3, PacketCnt: 9, ShAddr: &sh}
 	rec := record(`{"epEui":"70-B3-D5-67-70-00-00-01","epClass":"a","profile":"p","protocolDescriptor":"acme.x","shAddr":"0001","preAttach":true,"attachCnt":5}`)
 	ep, err := EndPointOf(rec, old)

@@ -438,7 +438,7 @@ func (sess *session) onRegister(msg map[string]any) (map[string]any, *engine.OpE
 		DualChan: bool2(msg, "dualChan"), Repetition: bool2(msg, "repetition"), WideCarrOff: bool2(msg, "wideCarrOff"), LongBlkDist: bool2(msg, "longBlkDist"),
 	}
 	if sh, ok := schema.AsUint64(msg["shAddr"]); ok {
-		v := int(sh)
+		v := idt.ShortAddr(sh)
 		e.ShAddr = &v
 	}
 	if old, err := s.cfg.Registry.EndPoint(eui); err == nil && sameRegistration(old, e) {
