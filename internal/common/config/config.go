@@ -1,4 +1,4 @@
-// Package config loads the configuration of simple-sc and simple-ac: built-in defaults,
+// Package config loads the configuration of simple-sc, simple-ac and simple-status: built-in defaults,
 // then an optional TOML file, then environment variables. Every key can be set by an
 // environment variable SSCAC_<SECTION>_<KEY> in upper case, e.g. SSCAC_BSSCI_LISTEN for
 // [bssci] listen. Top level keys use SSCAC_<KEY>.
@@ -85,10 +85,14 @@ type AC struct {
 	// DedupWindow is how long an uplink of an end-point registered at several Service
 	// Centers waits for the same uplink from the others.
 	DedupWindow time.Duration `toml:"dedup_window"`
-	Admin       Admin         `toml:"admin"`
-	Passport    Passport      `toml:"passport"`
-	Blueprint   Blueprint     `toml:"blueprint"`
-	LegacyMQTT  LegacyMQTT    `toml:"legacy_mqtt"`
+	// DLMaxBytes is the largest downlink user data simple-ac takes, in bytes. Larger ones
+	// are refused before they reach the Service Center. 200 is the limit of common base
+	// stations.
+	DLMaxBytes int        `toml:"dl_max_bytes"`
+	Admin      Admin      `toml:"admin"`
+	Passport   Passport   `toml:"passport"`
+	Blueprint  Blueprint  `toml:"blueprint"`
+	LegacyMQTT LegacyMQTT `toml:"legacy_mqtt"`
 }
 
 // LegacyMQTT is the optional MQTT output in the form of the earlier Fraunhofer
@@ -119,6 +123,33 @@ type Passport struct {
 	AllowPlaintextKeys bool `toml:"allow_plaintext_keys"`
 	// AllowUnsigned accepts a cleartext passport document without signatures.
 	AllowUnsigned bool `toml:"allow_unsigned"`
+}
+
+// Status is the configuration of simple-status, the read-only status page.
+type Status struct {
+	Common
+	Status StatusOptions `toml:"status"`
+}
+
+// StatusOptions are the settings of the status page.
+type StatusOptions struct {
+	Listen   string `toml:"listen"`
+	Username string `toml:"username"`
+	// Password of the login. Empty: made on first start, kept in <data_dir>/status/password
+	// and written to the log once.
+	Password string `toml:"password"`
+	// SCURL and ACURL are the REST interfaces shown, empty: that tab is hidden.
+	SCURL string `toml:"sc_url"`
+	ACURL string `toml:"ac_url"`
+	// AdminListen is an optional second address that passes every request on to the REST
+	// interfaces, writes included, behind the same login. Empty: off. Never make it public.
+	AdminListen string `toml:"admin_listen"`
+}
+
+// DefaultStatus returns the defaults of simple-status.
+func DefaultStatus() Status {
+	return Status{Common: Common{LogLevel: "info"}, Status: StatusOptions{Listen: ":8080", Username: "admin",
+		SCURL: "http://127.0.0.1:8107", ACURL: "http://127.0.0.1:8108"}}
 }
 
 // DefaultDataDir is /data inside a container (marked by /.dockerenv or the balena
@@ -152,7 +183,7 @@ func DefaultSC() SC {
 
 // DefaultAC returns the defaults of simple-ac.
 func DefaultAC() AC {
-	return AC{Common: Common{LogLevel: "info"}, ResponseTimeout: 5 * time.Second, IdlePing: 10 * time.Second, DedupWindow: 500 * time.Millisecond, Admin: Admin{Listen: "127.0.0.1:8108"},
+	return AC{Common: Common{LogLevel: "info"}, ResponseTimeout: 5 * time.Second, IdlePing: 10 * time.Second, DedupWindow: 500 * time.Millisecond, DLMaxBytes: 200, Admin: Admin{Listen: "127.0.0.1:8108"},
 		LegacyMQTT: LegacyMQTT{Broker: "mqtt://localhost:1883", TopicEUI: "00-00-00-00-00-00-00-00", AcceptRegister: true, AcceptDownlink: true}}
 }
 
@@ -186,9 +217,10 @@ func Load(cfg any, path string, environ []string) error {
 	// Variables of the other program are fine: both may run in one shell or share an
 	// environment file. Only names that neither program knows are typos.
 	known := map[string]bool{}
-	sc, ac := DefaultSC(), DefaultAC()
+	sc, ac, st := DefaultSC(), DefaultAC(), DefaultStatus()
 	collectNames(reflect.ValueOf(&sc).Elem(), EnvPrefix, known)
 	collectNames(reflect.ValueOf(&ac).Elem(), EnvPrefix, known)
+	collectNames(reflect.ValueOf(&st).Elem(), EnvPrefix, known)
 	known[EnvPrefix+"_CONFIG"] = true
 	var unknown []string
 	for k := range env {

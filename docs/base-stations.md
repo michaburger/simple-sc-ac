@@ -114,12 +114,29 @@ starts over: simple-sc sends all attached end-points again and drops the downlin
 were waiting at the base station. A base station that disconnects without asking to keep
 the session starts over next time.
 
+The kept sessions are stored in `sc.sqlite`, so a base station can also resume after
+simple-sc restarts, for example after a container update. Stop simple-sc normally
+(`SIGTERM`, `docker stop`): it then writes the sessions before it exits. After a crash or
+a power loss the base stations start a new session.
+
 ## Adding end-points
 
 End-points have to be known to simple-sc before they can attach. Add each with its EUI
 and network key, see the [REST interface](rest-api.md). An end-point that sends without
 attaching first (unidirectional, class Z) is added with `"preAttach": true` and its short
 address, and simple-sc passes it to all base stations at once.
+
+## Several base stations
+
+An end-point is often heard by more than one base station. simple-sc merges the copies of
+one uplink into one. For an attach or a detach over the air, simple-sc lets only the first
+base station answer the end-point. The others get error 115 (EINPROGRESS) "Attachment
+handled by other Base Station" or "Detachment handled by other Base Station". Two answers
+in the same downlink window would collide, and the end-point would get none.
+
+simple-sc changes the end-point to detached only when the answering base station completes
+the detach. If it does not, the end-point stays attached, as the device does. An end-point
+that repeats a detach after simple-sc detached it gets the answer again.
 
 ## When it does not connect
 

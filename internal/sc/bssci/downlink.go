@@ -34,11 +34,21 @@ func (sess *Session) canDownlink() bool {
 
 // pickBS chooses the base station for a downlink of an end-point: the requested one,
 // otherwise the one with the best reception of the last uplink that is connected and
-// can send.
+// can send. Only a base station that holds the attachment of the end-point qualifies
+// (the attach went through it, or it confirmed the attPrp): another one would refuse the
+// downlink as "End Point unknown" anyway.
 func (s *Server) pickBS(epEui, want string) (*Session, *engine.OpError) {
+	usable := func(bs string) bool {
+		sess := s.session(bs)
+		if sess == nil || !sess.canDownlink() {
+			return false
+		}
+		ok, err := s.cfg.Registry.AttachedAt(epEui, bs)
+		return err == nil && ok
+	}
 	if want != "" {
-		if sess := s.session(want); sess != nil && sess.canDownlink() {
-			return sess, nil
+		if usable(want) {
+			return s.session(want), nil
 		}
 		return nil, errNoBS
 	}
@@ -47,8 +57,8 @@ func (s *Server) pickBS(epEui, want string) (*Session, *engine.OpError) {
 		return nil, engine.Errorf(engine.EINVAL, "%v", err)
 	}
 	for _, r := range recs {
-		if sess := s.session(r.BSEui); sess != nil && sess.canDownlink() {
-			return sess, nil
+		if usable(r.BSEui) {
+			return s.session(r.BSEui), nil
 		}
 	}
 	return nil, errNoBS
@@ -65,14 +75,17 @@ func asOpError(err error) *engine.OpError {
 
 // QueueDownlink forwards a dlDataQue of an Application Center to one base station. msg
 // holds the SCACI fields; the base station gets the fields its BSSCI version defines,
-// with a queue ID of the SC. cntDepend and the packet counter arrays pass unchanged.
+// with a queue ID of the SC. cntDepend and the packet counter arrays pass unchanged. A
+// refused request stays in the registry with state failed, the code and the message.
 func (s *Server) QueueDownlink(ctx context.Context, acEui, epEui string, msg map[string]any) *engine.OpError {
-	want, _ := euiText(msg["bsEui"])
+	want, _ := euiText(msg["bsEui"]) // "" when the AC leaves the choice to the SC
+	acQue, _ := schema.AsInt64(msg["queId"])
 	sess, oe := s.pickBS(epEui, want)
 	if oe != nil {
+		_ = s.cfg.Registry.AddFailedDownlink(registry.Downlink{ACEui: acEui, ACQueID: acQue, EPEui: epEui, BSEui: want}, oe.Code, oe.Message)
+		s.cfg.Log.Info("downlink refused", "epEui", epEui, "bsEui", want, "acEui", acEui, "acQueId", acQue, "err", oe)
 		return oe
 	}
-	acQue, _ := schema.AsInt64(msg["queId"])
 	id, err := s.cfg.Registry.AddDownlink(registry.Downlink{ACEui: acEui, ACQueID: acQue, EPEui: epEui, BSEui: sess.BSEui})
 	if err != nil {
 		return engine.Errorf(engine.EINVAL, "%v", err)
@@ -87,9 +100,10 @@ func (s *Server) QueueDownlink(ctx context.Context, acEui, epEui string, msg map
 	ctx, cancel := context.WithTimeout(ctx, downlinkTimeout)
 	defer cancel()
 	if _, err := sess.eng.Call(ctx, "dlDataQue", fields); err != nil {
-		_ = s.cfg.Registry.DeleteDownlink(id)
-		sess.log.Warn("downlink not queued", "epEui", epEui, "err", err)
-		return asOpError(err)
+		oe := asOpError(err)
+		_ = s.cfg.Registry.FailDownlink(id, oe.Code, oe.Message)
+		sess.log.Warn("downlink not queued", "epEui", epEui, "queId", id, "err", err)
+		return oe
 	}
 	sess.log.Info("downlink queued", "epEui", epEui, "queId", id, "acEui", acEui, "acQueId", acQue)
 	return nil

@@ -9,6 +9,9 @@ they are encrypted.
 
 - The link layer, with or without the L-field, also format A frames with their CRCs.
   A payload may also start right at the transport layer.
+- OMS over mioty (OMS-TR08): an uplink with format `0x83` (131) starts with one byte,
+  the MBAL-CL, then the transport layer. simple-ac removes that byte before decoding and
+  shows it as `meter.mbal` (hex).
 - The extended link layer (CI `8C` to `8F`), without its own encryption.
 - The transport layer with short (`7A`) or long (`72`) header, or none (`78`).
 - OMS security modes 0 (none), 5 (AES-128-CBC) and 7 (AES-128-CBC with a derived key
@@ -87,8 +90,14 @@ curl -X POST localhost:8108/api/oms/decode \
   -d '{"payload": "2E4493157856341233037A2A0020...", "omsKey": "<key>"}'
 ```
 
-With `"epEui"` instead of `omsKey`, the key and address of that end-point are used. The
-answer lists every record with its unit, or the reason the telegram does not decode.
+With `"epEui"` instead of `omsKey`, the key and address of that end-point are used. Add
+`"format": 131` for a payload of an OMS over mioty uplink, which starts with the MBAL-CL
+byte. The answer lists every record with its unit, or the reason the telegram does not
+decode.
+
+After you change the key or the decoder of an end-point, decode its stored uplinks
+again with `POST /api/endpoints/{eui}/redecode`, see
+[blueprints](blueprints.md#decode-stored-uplinks-again).
 
 The decoder follows [m-bus-parser](https://github.com/maebli/m-bus-parser) by Michael
 Aebli (MIT License), see [internal/ac/oms](../internal/ac/oms/oms.go).

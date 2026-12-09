@@ -13,6 +13,7 @@ import (
 	"github.com/michaburger/simple-sc-ac/internal/common/buildinfo"
 	"github.com/michaburger/simple-sc-ac/internal/common/idt"
 	"github.com/michaburger/simple-sc-ac/internal/common/labca"
+	"github.com/michaburger/simple-sc-ac/internal/common/rest"
 	"github.com/michaburger/simple-sc-ac/internal/sc/bssci"
 	"github.com/michaburger/simple-sc-ac/internal/sc/registry"
 	"github.com/michaburger/simple-sc-ac/internal/sc/scaci"
@@ -54,6 +55,7 @@ func (a *API) Handler() http.Handler {
 	m.HandleFunc("GET /api/uplinks", a.uplinks)
 	m.HandleFunc("GET /api/downlinks", a.downlinks)
 	m.HandleFunc("POST /api/endpoints/{eui}/dlrxstatus", a.dlRxStatus)
+	m.HandleFunc("POST /api/endpoints/{eui}/reset-packet-counter", a.resetPacketCounter)
 	m.HandleFunc("GET /api/applicationcenters", a.listAC)
 	m.HandleFunc("POST /api/applicationcenters", a.addAC)
 	m.HandleFunc("POST /api/applicationcenters/{eui}/enable", a.setAC("enabled"))
@@ -63,17 +65,9 @@ func (a *API) Handler() http.Handler {
 	return m
 }
 
-func reply(w http.ResponseWriter, code int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(code)
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	_ = enc.Encode(v)
-}
+func reply(w http.ResponseWriter, code int, v any) { rest.Reply(w, code, v) }
 
-func fail(w http.ResponseWriter, code int, err error) {
-	reply(w, code, map[string]string{"error": err.Error()})
-}
+func fail(w http.ResponseWriter, code int, err error) { rest.Fail(w, code, err) }
 
 func (a *API) status(w http.ResponseWriter, _ *http.Request) {
 	var conn []map[string]string
@@ -93,8 +87,13 @@ func (a *API) status(w http.ResponseWriter, _ *http.Request) {
 	if a.SCACI != nil {
 		acs = a.SCACI.Connected()
 	}
+	var unknown int64
+	if a.BSSCI != nil {
+		unknown = a.BSSCI.DroppedUnknown()
+	}
 	reply(w, 200, map[string]any{"program": "simple-sc", "version": buildinfo.Version, "scEui": a.SCEui.String(),
-		"bssci": a.BSSCI != nil, "connected": conn, "applicationCenters": acs, "endPoints": len(eps), "attached": att})
+		"bssci": a.BSSCI != nil, "connected": conn, "applicationCenters": acs, "endPoints": len(eps), "attached": att,
+		"uplinksDroppedUnknown": unknown})
 }
 
 func (a *API) listBS(w http.ResponseWriter, _ *http.Request) {
@@ -170,7 +169,7 @@ func (a *API) putEP(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, err)
 			return
 		}
-		v := int(sh)
+		v := idt.ShortAddr(sh)
 		e.ShAddr = &v
 	}
 	if err := a.Reg.PutEndPoint(e); err != nil {
@@ -219,9 +218,6 @@ func (a *API) downlinks(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err)
 		return
 	}
-	if l == nil {
-		l = []registry.Downlink{}
-	}
 	reply(w, 200, l)
 }
 
@@ -242,6 +238,27 @@ func (a *API) dlRxStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, 202, map[string]any{"queried": eui})
+}
+
+// resetPacketCounter makes the SC accept the next uplink of an end-point whatever its
+// packet counter, for a class Z end-point that restarted its counter, and sends attPrp
+// again to every base station.
+func (a *API) resetPacketCounter(w http.ResponseWriter, r *http.Request) {
+	eui := r.PathValue("eui")
+	if a.BSSCI == nil {
+		fail(w, 409, errors.New("no BSSCI"))
+		return
+	}
+	ep, err := a.BSSCI.ResetPacketCounter(eui)
+	if err != nil {
+		code := 500
+		if errors.Is(err, registry.ErrNotFound) {
+			code = 404
+		}
+		fail(w, code, err)
+		return
+	}
+	reply(w, 200, ep)
 }
 
 func (a *API) listAC(w http.ResponseWriter, _ *http.Request) {

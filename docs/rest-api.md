@@ -1,8 +1,12 @@
 # REST interface
 
 Both programs have a small REST interface for administration: simple-sc on
-`127.0.0.1:8107`, simple-ac on `127.0.0.1:8108`. All answers are JSON. They have no
-authentication: keep them on your own computer or a private network.
+`127.0.0.1:8107`, simple-ac on `127.0.0.1:8108`. They have no authentication: keep them
+on your own computer or a private network.
+
+All answers are JSON with `Content-Type: application/json; charset=utf-8`. An empty list
+is `[]`, never `null`, also inside an object. Identifiers use their text form: EUI-64 as
+`70-B3-D5-...`, short addresses as 4 upper case hex digits, e.g. `"shAddr": "1A2B"`.
 
 - [simple-sc](#simple-sc)
 - [simple-ac](#simple-ac)
@@ -11,7 +15,7 @@ authentication: keep them on your own computer or a private network.
 
 | Method and path | What it does |
 |---|---|
-| `GET /api/status` | Version, EUI, connected base stations, number of end-points |
+| `GET /api/status` | Version, EUI, connected base stations, number of end-points, uplinks of unknown EUIs dropped since the start (`uplinksDroppedUnknown`) |
 | `GET /api/basestations` | All base stations with state and last status |
 | `POST /api/basestations/{eui}/accept` | Accept a pending base station |
 | `POST /api/basestations/{eui}/disable` | Lock a base station out and close its connection |
@@ -20,8 +24,9 @@ authentication: keep them on your own computer or a private network.
 | `POST /api/endpoints` | Add or replace an end-point |
 | `GET /api/endpoints/{eui}` | One end-point |
 | `DELETE /api/endpoints/{eui}` | Remove an end-point and detach it at all base stations |
+| `POST /api/endpoints/{eui}/reset-packet-counter` | Accept the next uplink whatever its packet counter, see [packet counter reset](#packet-counter-reset) |
 | `GET /api/uplinks?ep={eui}&limit={n}` | The newest uplinks, of all end-points or of one, default 50 |
-| `GET /api/downlinks?ep={eui}&limit={n}` | The newest downlinks, with the queue IDs of the AC and of the base station |
+| `GET /api/downlinks?ep={eui}&limit={n}` | The newest downlinks, with the queue IDs of the AC and of the base station, refused ones included, see [downlinks](downlinks.md#at-the-service-center) |
 | `POST /api/endpoints/{eui}/dlrxstatus?bs={eui}` | Ask the end-point for its downlink reception status, see [downlinks](downlinks.md#acknowledgements-and-reception-reports) |
 | `GET /api/applicationcenters` | Registered Application Centers, connected or not |
 | `POST /api/applicationcenters` | Register an Application Center and get its bundle, see [onboarding over REST](application-center.md#onboarding-over-rest) |
@@ -53,6 +58,42 @@ curl -X POST localhost:8107/api/endpoints -d '{
 | `attachCnt`, `packetCnt` | no | Counters to start from, for a device that was used before |
 
 The answer is the stored entry. Keys are never returned.
+
+### End-point diagnostics
+
+`GET /api/endpoints` and `GET /api/endpoints/{eui}` also show why the SC does not hear an
+end-point or drops its uplinks:
+
+| Field | Meaning |
+|---|---|
+| `uplinksDroppedDetached` | Uplinks dropped because the end-point was not attached. An end-point that thinks it is still attached shows up here |
+| `uplinksDroppedReplay` | Uplinks dropped because the packet counter was not above `lastPacketCnt` |
+| `attPrpAt` | When a base station last confirmed the attachment the SC sent it (`attPrp`), ns since 1970 UTC, 0 = never |
+| `lastUplinkAt` | When the SC last stored an uplink of the end-point, SC clock, 0 = never |
+
+A dropped uplink counts once, however many base stations received it. An `attPrpAt` later
+than `lastUplinkAt` means the base stations know the end-point but nothing arrived since:
+check the EUI, the key and the short address in the device. The status page shows this as
+"No uplink since attPrp". Uplinks of an EUI the SC does not know are counted in
+`uplinksDroppedUnknown` of `GET /api/status`.
+
+### Packet counter reset
+
+The SC drops an uplink whose packet counter is not above the last one, to stop replays. A
+class Z end-point that restarts its counter after a power cycle breaks this rule, and the
+SC then drops every uplink until the counter passes the old value. The SC logs a warning
+once per end-point and hour and counts the drops in `uplinksDroppedReplay`.
+
+When you know the device restarted, reset the counter:
+
+```sh
+curl -X POST localhost:8107/api/endpoints/02-00-00-00-00-00-00-01/reset-packet-counter
+```
+
+The SC sets `lastPacketCnt` to -1, accepts the next uplink whatever its counter, and sends
+the attachment again to every base station. The answer is the end-point. The SC logs the
+reset as a security event: an attacker could replay an old uplink once after it. The SC
+never resets a counter on its own.
 
 ### Uplinks
 
@@ -111,7 +152,8 @@ payload as hex. `receptions` has one entry per base station that received it.
 | `POST /api/endpoints` | Add or replace an end-point and register it at every connected Service Center |
 | `GET /api/endpoints/{eui}` | One end-point |
 | `DELETE /api/endpoints/{eui}` | Deregister an end-point everywhere and remove it |
-| `GET /api/uplinks?ep={eui}&limit={n}` | The newest uplinks, default 50 |
+| `GET /api/uplinks?ep={eui}&limit={n}` | The newest uplinks, default 50, see [uplinks](#uplinks-of-simple-ac) |
+| `POST /api/endpoints/{eui}/redecode` | Decode the stored uplinks of an end-point again, see [blueprints](blueprints.md#decode-stored-uplinks-again) |
 | `GET /api/downlinks?ep={eui}&state={state}&limit={n}` | The newest downlinks, default 50 |
 | `GET /api/endpoints/{eui}/downlinks` | The downlinks of one end-point |
 | `POST /api/endpoints/{eui}/downlinks` | Queue a downlink, see [downlinks](downlinks.md) |
@@ -132,9 +174,10 @@ payload as hex. `receptions` has one entry per base station that received it.
 | `GET /api/blueprints/{typeEui}` | One blueprint, as it was added |
 | `DELETE /api/blueprints/{typeEui}` | Remove a blueprint |
 | `POST /api/blueprints/{typeEui}/decode` | Decode a payload, body `{"format":0,"payload":"0A 1B"}` |
+| `POST /api/blueprints/{typeEui}/redecode` | Decode the stored uplinks of all end-points with this blueprint again |
 | `PUT /api/endpoints/{eui}/blueprint` | Set the blueprint of an end-point, body `{"blueprint":"<typeEui>"}` |
 | `PUT /api/endpoints/{eui}/decoder` | Set the [OMS decoder](oms.md) of an end-point, body `{"decoder":"oms","omsKey":"<key>"}` |
-| `POST /api/oms/decode` | Decode a wireless M-Bus / OMS telegram, body `{"payload":"<hex>","omsKey":"<key>"}` |
+| `POST /api/oms/decode` | Decode a wireless M-Bus / OMS telegram, body `{"payload":"<hex>","omsKey":"<key>"}`, `"format":131` for OMS over mioty |
 
 The body of `POST /api/endpoints` has the same fields as on simple-sc, plus an optional
 `name` and `blueprint`, the `typeEui` of a stored blueprint, and `decoder`, `omsKey`
@@ -152,6 +195,32 @@ end-point shows `"omsKeySet": true`. An end-point shows where it is registered:
 
 `state` of a registration is `registered`, `pending` (the Service Center is not connected,
 it is registered after the next connect) or `failed` with an `error`.
+
+`state` of the end-point also has `lastPacketCnt`, and `attachCnt` once the Service
+Center reported an over-the-air attach or detach. After an attach `lastPacketCnt` is -1
+until the first uplink, because the end-point starts counting again.
+
+### Uplinks of simple-ac
+
+```json
+{
+  "id": 12,
+  "serviceCenter": "lab",
+  "epEui": "02-00-00-00-00-00-00-01",
+  "packetCnt": 42,
+  "format": 0,
+  "userData": "0A1B",
+  "dlOpen": true,
+  "responseExp": false,
+  "dlAck": true,
+  "values": { "temperature": 21.5 }
+}
+```
+
+`dlOpen`, `responseExp`, `dlAck` and `duplicate` are the flags the Service Center sent
+(`duplicate` only if it sent one). `values` are the decoded values, or `decodeError` says
+why decoding failed. An uplink with an empty payload is not decoded, it has `note`
+`"empty payload"`, or `"detach"` when it is the detach message of the end-point.
 
 ### Manufacturer keys
 

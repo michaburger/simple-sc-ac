@@ -97,6 +97,7 @@ func New(cfg Config) (*Server, error) {
 	cfg.started = time.Now()
 	s := &Server{cfg: cfg, versions: vs, mem: version.NewMemory(), sessions: map[string]*session{}}
 	s.retained.Retention = cfg.SessionRetention
+	cfg.Registry.RetainedSessions(Interface).Attach(&s.retained, cfg.Log)
 	return s, nil
 }
 
@@ -126,10 +127,13 @@ type replay struct {
 
 func (c *replay) Read(p []byte) (int, error) { return c.r.Read(p) }
 
-// Serve accepts connections on ln until ctx ends.
+// Serve accepts connections on ln until ctx ends. It returns after every session has
+// ended, so that the retained sessions are written before the registry is closed.
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	go func() { <-ctx.Done(); ln.Close() }()
 	_ = s.cfg.Registry.ResetACConnections()
+	var wg sync.WaitGroup
+	defer wg.Wait()
 	for {
 		c, err := ln.Accept()
 		if err != nil {
@@ -138,7 +142,8 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 			}
 			return err
 		}
-		go s.handle(ctx, c)
+		wg.Add(1)
+		go func() { defer wg.Done(); s.handle(ctx, c) }()
 	}
 }
 
@@ -291,6 +296,9 @@ func (s *Server) retain(sess *session) {
 		return
 	}
 	next, last, seen := sess.eng.IDs()
+	if r := sess.resume; r != nil && r.PeerSeen && (!seen || last < r.LastPeer) {
+		last, seen = r.LastPeer, true // nothing new from the AC since the resume
+	}
 	s.retained.Keep(sess.ACEui, psession.State{OwnUUID: sess.scUuid, PeerUUID: sess.acUuid, Version: sess.Version,
 		NextOwn: next, LastPeer: last, PeerSeen: seen})
 }
@@ -438,7 +446,7 @@ func (sess *session) onRegister(msg map[string]any) (map[string]any, *engine.OpE
 		DualChan: bool2(msg, "dualChan"), Repetition: bool2(msg, "repetition"), WideCarrOff: bool2(msg, "wideCarrOff"), LongBlkDist: bool2(msg, "longBlkDist"),
 	}
 	if sh, ok := schema.AsUint64(msg["shAddr"]); ok {
-		v := int(sh)
+		v := idt.ShortAddr(sh)
 		e.ShAddr = &v
 	}
 	if old, err := s.cfg.Registry.EndPoint(eui); err == nil && sameRegistration(old, e) {

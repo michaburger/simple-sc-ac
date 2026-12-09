@@ -12,6 +12,7 @@ import (
 
 	"github.com/michaburger/simple-sc-ac/internal/ac/node"
 	"github.com/michaburger/simple-sc-ac/internal/ac/store"
+	"github.com/michaburger/simple-sc-ac/internal/common/rest"
 )
 
 type blueprintView struct {
@@ -52,7 +53,7 @@ func (a *API) getBlueprint(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, err)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Type", rest.ContentType)
 	_, _ = io.WriteString(w, b.JSON)
 }
 
@@ -156,4 +157,42 @@ func (a *API) setEndPointBlueprint(w http.ResponseWriter, r *http.Request) {
 	}
 	e, _ := a.Store.EndPoint(eui)
 	reply(w, 200, a.view(e))
+}
+
+// redecodeBlueprint decodes the stored uplinks of all end-points with this blueprint
+// again, e.g. after the blueprint was replaced.
+func (a *API) redecodeBlueprint(w http.ResponseWriter, r *http.Request) {
+	if a.Node.Blueprints() == nil {
+		fail(w, 501, errors.New("no blueprint engine configured, see [blueprint] engine"))
+		return
+	}
+	typeEUI := strings.ToUpper(r.PathValue("typeEui"))
+	if _, err := a.Store.Blueprint(typeEUI); err != nil {
+		fail(w, 404, err)
+		return
+	}
+	eps, err := a.Store.EndPointsWithBlueprint(typeEUI)
+	if err != nil {
+		fail(w, 500, err)
+		return
+	}
+	res, err := a.Node.Redecode(eps)
+	if err != nil {
+		fail(w, 500, err)
+		return
+	}
+	reply(w, 200, res)
+}
+
+// redecodeEndPoint decodes the stored uplinks of one end-point again.
+func (a *API) redecodeEndPoint(w http.ResponseWriter, r *http.Request) {
+	res, err := a.Node.Redecode([]string{r.PathValue("eui")})
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		fail(w, 404, err)
+	case err != nil:
+		fail(w, 500, err)
+	default:
+		reply(w, 200, res)
+	}
 }

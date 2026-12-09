@@ -1,6 +1,9 @@
 package idt
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 func TestEUI64(t *testing.T) {
 	e, err := ParseEUI64("70-B3-D5-9C-D0-00-09-BB")
@@ -76,5 +79,28 @@ func TestShortAddrClassCounters(t *testing.T) {
 	}
 	if CheckPacketCnt(1<<32) == nil || CheckFormat(256) == nil {
 		t.Error("ranges")
+	}
+}
+
+func TestShortAddrJSON(t *testing.T) {
+	type ep struct {
+		ShAddr *ShortAddr `json:"shAddr,omitempty"`
+	}
+	sh := ShortAddr(0x1A2B)
+	b, err := json.Marshal(ep{ShAddr: &sh})
+	if err != nil || string(b) != `{"shAddr":"1A2B"}` {
+		t.Fatalf("%s %v", b, err)
+	}
+	if b, _ := json.Marshal(ep{}); string(b) != `{}` {
+		t.Errorf("no short address: %s", b)
+	}
+	var got ep
+	if err := json.Unmarshal([]byte(`{"shAddr":"00AF"}`), &got); err != nil || got.ShAddr == nil || *got.ShAddr != 0xAF {
+		t.Errorf("unmarshal: %v %v", got.ShAddr, err)
+	}
+	for _, s := range []string{`{"shAddr":"00af"}`, `{"shAddr":175}`, `{"shAddr":"AF"}`} {
+		if err := json.Unmarshal([]byte(s), &got); err == nil {
+			t.Errorf("%s accepted", s)
+		}
 	}
 }

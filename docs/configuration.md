@@ -46,7 +46,7 @@ listen = "127.0.0.1:8107"
 | `mode` | `SSCAC_BSSCI_MODE` | `lenient` | `lenient` accepts small deviations from the specification and logs them, `strict` refuses them |
 | `response_timeout` | `SSCAC_BSSCI_RESPONSE_TIMEOUT` | `5s` | How long to wait for an answer |
 | `idle_ping` | `SSCAC_BSSCI_IDLE_PING` | `10s` | Ping after this much silence, `0s` off |
-| `session_retention` | `SSCAC_BSSCI_SESSION_RETENTION` | `48h` | How long a lost session is kept, so that the base station can resume it. A negative value turns resume off |
+| `session_retention` | `SSCAC_BSSCI_SESSION_RETENTION` | `48h` | How long a lost session is kept, so that the base station can resume it, also after a restart of simple-sc. A negative value turns resume off |
 | `status_interval` | `SSCAC_BSSCI_STATUS_INTERVAL` | `60s` | How often to ask base stations for their status, `0s` off |
 | `dedup_window` | `SSCAC_BSSCI_DEDUP_WINDOW` | `500ms` | Receptions of the same uplink within this time are merged |
 
@@ -61,7 +61,7 @@ Durations are written like `500ms`, `10s`, `5m`.
 | `mode` | `SSCAC_SCACI_MODE` | `strict` | `strict` refuses messages that do not match the specification, `lenient` logs them |
 | `response_timeout` | `SSCAC_SCACI_RESPONSE_TIMEOUT` | `5s` | How long to wait for an answer |
 | `idle_ping` | `SSCAC_SCACI_IDLE_PING` | `10s` | Ping after this much silence |
-| `session_retention` | `SSCAC_SCACI_SESSION_RETENTION` | `48h` | How long a lost session is kept, so that the Application Center can resume it. A negative value turns resume off |
+| `session_retention` | `SSCAC_SCACI_SESSION_RETENTION` | `48h` | How long a lost session is kept, so that the Application Center can resume it, also after a restart of simple-sc. A negative value turns resume off |
 | `buffer_age` | `SSCAC_SCACI_BUFFER_AGE` | `24h` | Uplinks for an offline Application Center are kept this long |
 | `buffer_max` | `SSCAC_SCACI_BUFFER_MAX` | `10000` | and at most this many per Application Center |
 
@@ -95,6 +95,7 @@ Centers are not in the configuration, they are the bundles in `data/sc`, added w
 | `response_timeout` | `SSCAC_RESPONSE_TIMEOUT` | `5s` | How long to wait for an answer of a Service Center |
 | `idle_ping` | `SSCAC_IDLE_PING` | `10s` | Ping after this much silence |
 | `dedup_window` | `SSCAC_DEDUP_WINDOW` | `500ms` | With an end-point at several Service Centers: how long to wait for the same uplink from the others |
+| `dl_max_bytes` | `SSCAC_DL_MAX_BYTES` | `200` | Largest downlink payload in bytes. Larger ones are refused with `400`, see [downlinks](downlinks.md#limits) |
 | `[admin] listen` | `SSCAC_ADMIN_LISTEN` | `127.0.0.1:8108` | Address of the REST interface, `-` switches it off |
 
 ### `[passport]` End-Point Passport import
@@ -124,3 +125,30 @@ signed and the keys to be encrypted. simple-ac logs a warning at start when one 
 | `topic_eui` | `SSCAC_LEGACY_MQTT_TOPIC_EUI` | `00-00-00-00-00-00-00-00` | AC EUI in the topics |
 | `accept_register` | `SSCAC_LEGACY_MQTT_ACCEPT_REGISTER` | `true` | Add and remove end-points over `register` and `deregister` |
 | `accept_downlink` | `SSCAC_LEGACY_MQTT_ACCEPT_DOWNLINK` | `true` | Queue downlinks over `mioty/<ac>/<ep>/downlink` |
+
+## Version
+
+The version that `-version`, the log at the start and `GET /api/status` show comes from
+the build, not from the configuration. A build without it shows `dev`.
+
+| Build | How to set the version |
+|---|---|
+| `go build` | `-ldflags "-X github.com/michaburger/simple-sc-ac/internal/common/buildinfo.Version=1.2.3"` |
+| Docker image | `--build-arg VERSION=1.2.3` |
+| Docker Compose | `VERSION` in the environment of `docker compose`, see [compose](compose.md) |
+| balena | `version` in `balena.yml`, see [balena](balena.md#3-push-the-release) |
+
+## simple-status
+
+The [status page](status-page.md) uses the same mechanism: `-config status.toml` or
+`SSCAC_` variables.
+
+| Key | Variable | Default | Meaning |
+|---|---|---|---|
+| `data_dir`, `log_level` | as above | as above | Same as for simple-sc |
+| `[status] listen` | `SSCAC_STATUS_LISTEN` | `:8080` | Address of the status page |
+| `[status] username` | `SSCAC_STATUS_USERNAME` | `admin` | User name of the login |
+| `[status] password` | `SSCAC_STATUS_PASSWORD` | made on first start | Password of the login. When empty, simple-status makes one, keeps it in `<data_dir>/status/password` and writes it to the log once |
+| `[status] sc_url` | `SSCAC_STATUS_SC_URL` | `http://127.0.0.1:8107` | REST interface of simple-sc, empty hides the Service Center tab |
+| `[status] ac_url` | `SSCAC_STATUS_AC_URL` | `http://127.0.0.1:8108` | REST interface of simple-ac, empty hides the Application Center tab |
+| `[status] admin_listen` | `SSCAC_STATUS_ADMIN_LISTEN` | empty, off | Second address that passes every request on to both REST interfaces, writes included, after the same login. Keep it private |

@@ -102,7 +102,7 @@ func run(args []string) error {
 	n, err := node.New(node.Config{DataDir: cfg.DataDir, ACEui: env.EUI, Schemas: env.Schemas, Store: st, Log: log, Trace: sink,
 		ResponseTimeout: cfg.ResponseTimeout, IdlePing: cfg.IdlePing, SwVersion: buildinfo.Version,
 		Passports: passports, AllowPlaintextKeys: cfg.Passport.AllowPlaintextKeys, AllowUnsigned: cfg.Passport.AllowUnsigned,
-		Blueprints: engine, DedupWindow: cfg.DedupWindow})
+		Blueprints: engine, DedupWindow: cfg.DedupWindow, DLMaxBytes: cfg.DLMaxBytes})
 	if err != nil {
 		return err
 	}

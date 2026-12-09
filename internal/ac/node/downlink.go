@@ -18,7 +18,19 @@ var ErrInvalidDownlink = errors.New("invalid downlink")
 // ErrNoServiceCenter is returned when no connected Service Center has the end-point.
 var ErrNoServiceCenter = errors.New("no connected Service Center with this end-point registered")
 
-func checkDownlink(req store.DownlinkRequest) error {
+// ErrDownlinkTooLarge marks user data above the size limit (Config.DLMaxBytes).
+var ErrDownlinkTooLarge = errors.New("downlink too large")
+
+// WarnClassA is the warning of a downlink for a class b or c end-point: this version
+// delivers it as class A data.
+const WarnClassA = "class B/C delivery is not supported in this version; sent as class A after the next uplink with dlOpen"
+
+// checkDownlink checks a request for an end-point of the given class, with user data of
+// at most maxBytes per entry.
+func checkDownlink(req store.DownlinkRequest, class string, maxBytes int) error {
+	if class == "z" {
+		return fmt.Errorf("%w: a class z end-point has no downlink", ErrInvalidDownlink)
+	}
 	if len(req.UserData) == 0 {
 		return fmt.Errorf("%w: userData is empty", ErrInvalidDownlink)
 	}
@@ -29,8 +41,12 @@ func checkDownlink(req store.DownlinkRequest) error {
 		return fmt.Errorf("%w: packetCnt has %d entries, userData %d", ErrInvalidDownlink, len(req.PacketCnt), len(req.UserData))
 	}
 	for i, d := range req.UserData {
-		if _, err := hex.DecodeString(d); err != nil {
+		b, err := hex.DecodeString(d)
+		if err != nil {
 			return fmt.Errorf("%w: userData[%d] is not hex", ErrInvalidDownlink, i)
+		}
+		if len(b) > maxBytes {
+			return fmt.Errorf("%w: userData[%d] has %d bytes, the limit is %d", ErrDownlinkTooLarge, i, len(b), maxBytes)
 		}
 	}
 	if req.BSEui != "" {
@@ -108,12 +124,19 @@ func (n *Node) pickClient(eui, want string) (*scclient.Client, error) {
 
 // QueueDownlink takes a downlink for an end-point. With Presched it goes to the Service
 // Center at once, otherwise the AC holds it until the next uplink that opens a window.
+// Downlinks always go out as class A data (SCACI userData); for a class b or c end-point
+// the downlink carries WarnClassA.
 func (n *Node) QueueDownlink(ctx context.Context, eui string, req store.DownlinkRequest) (store.Downlink, error) {
-	if _, err := n.cfg.Store.EndPoint(eui); err != nil {
+	ep, err := n.cfg.Store.EndPoint(eui)
+	if err != nil {
 		return store.Downlink{}, err
 	}
-	if err := checkDownlink(req); err != nil {
+	if err := checkDownlink(req, ep.Class, n.cfg.DLMaxBytes); err != nil {
 		return store.Downlink{}, err
+	}
+	warning := ""
+	if ep.Class == "b" || ep.Class == "c" {
+		warning = WarnClassA
 	}
 	state := "held"
 	var c *scclient.Client
@@ -124,7 +147,7 @@ func (n *Node) QueueDownlink(ctx context.Context, eui string, req store.Downlink
 		}
 		state = "pending"
 	}
-	id, err := n.cfg.Store.AddDownlink(eui, state, req)
+	id, err := n.cfg.Store.AddDownlink(eui, state, req, warning)
 	if err != nil {
 		return store.Downlink{}, err
 	}
@@ -214,6 +237,11 @@ func (n *Node) Downlink(sc, command string, msg map[string]any) {
 			n.cfg.Log.Error("downlink report not stored", "epEui", eui, "err", err)
 		}
 		n.cfg.Log.Info("downlink report", "sc", sc, "command", command, "epEui", eui)
+		if class, _ := msg["dlClass"].(string); command == "dlRxAck" && class == "a" {
+			if cnt, ok := schema.AsInt64(msg["dlPacketCnt"]); ok {
+				n.acknowledge(eui, cnt, true, "dlRxAck", cnt+1)
+			}
+		}
 		return
 	}
 	id, _ := schema.AsInt64(msg["queId"])
@@ -228,4 +256,29 @@ func (n *Node) Downlink(sc, command string, msg map[string]any) {
 	delete(fields, "queId")
 	_ = n.cfg.Store.SetDownlink(id, result, "", fields, "")
 	n.cfg.Log.Info("downlink result", "sc", sc, "epEui", eui, "queId", id, "result", result)
+}
+
+// acknowledge sets the state of the class A downlink sent in the window after the
+// uplink with packet counter dlCnt, in the current session of the end-point: acked
+// gives acknowledged, otherwise unacknowledged. by is dlAck or dlRxAck, ulCnt the
+// packet counter of the acknowledging uplink. Only the first acknowledgement of a
+// downlink sets its state; without a matching downlink nothing changes (e.g. the first
+// uplink after an attach acknowledges the attach).
+func (n *Node) acknowledge(eui string, dlCnt int64, acked bool, by string, ulCnt int64) {
+	if dlCnt < 0 {
+		return
+	}
+	st, _ := n.cfg.Store.StateOf(eui)
+	d, err := n.cfg.Store.SentDownlink(eui, dlCnt, st.SessionNs)
+	if err != nil {
+		return
+	}
+	ok, err := n.cfg.Store.AckDownlink(d.ID, acked, by, ulCnt)
+	if err != nil {
+		n.cfg.Log.Warn("acknowledgement not stored", "epEui", eui, "queId", d.ID, "err", err)
+		return
+	}
+	if ok {
+		n.cfg.Log.Info("downlink acknowledgement", "epEui", eui, "queId", d.ID, "acknowledged", acked, "by", by, "packetCnt", ulCnt)
+	}
 }

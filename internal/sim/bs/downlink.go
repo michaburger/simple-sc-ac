@@ -117,7 +117,7 @@ func (b *BS) window(ctx context.Context, ep *EndPoint, packetCnt uint32) error {
 	if send == nil {
 		return nil
 	}
-	ep.ackNext = true
+	ep.ackNext = !ep.MissDL
 	b.result(ctx, send, "sent", uint64(packetCnt))
 	return nil
 }

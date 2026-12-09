@@ -151,32 +151,107 @@ func reception(bs string, msg map[string]any) registry.Reception {
 	return rec
 }
 
-// onDetach answers a detach request. How the SC computes the signature for the end-point
-// in the response is not described in the specification, so it sends
-// zeros for now and logs it.
+// onDetach answers an over-the-air detach request. Several base stations may hear the same
+// detach: the first det of an end-point and packet counter wins (claimDetach), the others
+// get EINPROGRESS "Detachment handled by other Base Station" (BSSCI 1.1, Detach, errors;
+// BSSCI 1.0 allows an error in any operation, 5.17). Otherwise every base station sends a
+// Detach Accept in the same downlink window and the end-point decodes none. The registry
+// changes only on detCmp of the claiming base station, in complete.
+//
+// A det of an end-point that is already detached is answered with detRsp again, without
+// any change, so that an end-point that missed the Detach Accept and repeats its Detach
+// Request can finish. ETSI TS 103 357-2 V2.1.1, 4.5.2.2.5: "A detach request from an
+// end-point shall be answered with a detach accept control segment by the base station",
+// with no exception for an end-point the network already detached. The standard does not
+// say whether the end-point repeats a detach request (4.5.3.2 neither).
+//
+// How the SC computes the signature for the end-point in the response is not described in
+// the specification, so it sends zeros and logs it.
 func (sess *Session) onDetach(msg map[string]any) (map[string]any, *engine.OpError) {
 	s := sess.srv
+	if sess.State != "enabled" {
+		return nil, engine.Errorf(engine.EPERM, "base station not accepted yet")
+	}
 	eui, _ := euiText(msg["epEui"])
-	if _, err := s.cfg.Registry.EndPoint(eui); err != nil {
+	ep, err := s.cfg.Registry.EndPoint(eui)
+	if err != nil || ep.State == "registered" {
 		return nil, engine.Errorf(engine.EOPNOTSUPP, "End Point unknown")
 	}
+	pc, _ := schema.AsInt64(msg["packetCnt"])
+	if !s.claimDetach(eui, sess.BSEui, pc) {
+		sess.log.Info("detach handled by another base station", "epEui", eui, "packetCnt", pc)
+		return nil, engine.Errorf(engine.EINPROGRESS, "Detachment handled by other Base Station")
+	}
 	sess.log.Warn("detach: response signature not defined in the specification, sending zeros", "epEui", eui)
-	ep, _ := s.cfg.Registry.EndPoint(eui)
-	if err := s.cfg.Registry.Detached(eui); err != nil {
-		return nil, engine.Errorf(engine.EINVAL, "%v", err)
+	if ep.State == "detached" {
+		sess.log.Info("detach of a detached end-point answered again", "epEui", eui, "packetCnt", pc)
+		return map[string]any{"sign": []byte{0, 0, 0, 0}}, nil
 	}
-	if s.cfg.Events != nil {
-		pc, _ := schema.AsInt64(msg["packetCnt"])
-		sign, _ := schema.AsBytes(msg["sign"])
-		s.cfg.Events.Detached(eui, DetachInfo{BSEui: sess.BSEui, AttachCnt: ep.AttachCnt, PacketCnt: pc, Sign: sign, Reception: reception(sess.BSEui, msg)})
+	id, _ := schema.AsInt64(msg["opId"])
+	sign, _ := schema.AsBytes(msg["sign"])
+	sess.mu.Lock()
+	if sess.pendingDet == nil {
+		sess.pendingDet = map[int64]pendingDetach{}
 	}
-	sess.log.Info("end-point detached", "epEui", eui)
-	go s.propagateDetach(eui, sess.BSEui)
+	sess.pendingDet[id] = pendingDetach{eui: eui, attachCnt: ep.AttachCnt, packetCnt: pc, sign: sign, rec: reception(sess.BSEui, msg)}
+	sess.mu.Unlock()
 	return map[string]any{"sign": []byte{0, 0, 0, 0}}, nil
 }
 
+// pendingDetach is a detach answered with detRsp, committed on detCmp.
+type pendingDetach struct {
+	eui       string
+	attachCnt int64
+	packetCnt int64
+	sign      []byte
+	rec       registry.Reception
+}
+
+// claimDetach gives the detach of an end-point with one packet counter to one base station
+// for twice the response timeout. The claim is kept after the detach completed, so that a
+// late copy from another base station is refused and not answered as a repeated detach.
+func (s *Server) claimDetach(ep, bs string, cnt int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.detaches[ep]
+	if ok && c.bs != bs && c.cnt == cnt && time.Now().Before(c.until) {
+		return false
+	}
+	s.detaches[ep] = attachClaim{bs: bs, cnt: cnt, until: time.Now().Add(s.cfg.ResponseTimeout * 2)}
+	return true
+}
+
+// releaseDetach drops the claim of a base station whose detach did not complete.
+func (s *Server) releaseDetach(ep, bs string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c, ok := s.detaches[ep]; ok && c.bs == bs {
+		delete(s.detaches, ep)
+	}
+}
+
+// commitDetach changes the registry after detCmp, reports the detach once and sends detPrp
+// to the other base stations.
+func (s *Server) commitDetach(sess *Session, pd pendingDetach) {
+	ep, err := s.cfg.Registry.EndPoint(pd.eui)
+	if err != nil || ep.State != "attached" || ep.AttachCnt != pd.attachCnt {
+		sess.log.Info("detach completed after the end-point changed, ignored", "epEui", pd.eui)
+		return
+	}
+	if err := s.cfg.Registry.Detached(pd.eui); err != nil {
+		sess.log.Error("detach not stored", "epEui", pd.eui, "err", err)
+		return
+	}
+	sess.log.Info("end-point detached", "epEui", pd.eui, "packetCnt", pd.packetCnt)
+	if s.cfg.Events != nil {
+		s.cfg.Events.Detached(pd.eui, DetachInfo{BSEui: sess.BSEui, AttachCnt: ep.AttachCnt, PacketCnt: pd.packetCnt, Sign: pd.sign, Reception: pd.rec})
+	}
+	go s.propagateDetach(pd.eui, sess.BSEui)
+}
+
 // onUplink feeds an uplink into the deduplication. It always answers, so that the base
-// station does not repeat it, and drops uplinks it cannot use.
+// station does not repeat it, and drops uplinks it cannot use. Dropped uplinks are counted
+// once per end-point and packet counter, however many base stations deliver them.
 func (sess *Session) onUplink(msg map[string]any) (map[string]any, *engine.OpError) {
 	s := sess.srv
 	eui, _ := euiText(msg["epEui"])
@@ -187,6 +262,13 @@ func (sess *Session) onUplink(msg map[string]any) (map[string]any, *engine.OpErr
 	}
 	ep, err := s.cfg.Registry.EndPoint(eui)
 	if err != nil || ep.State != "attached" {
+		if s.dedup.dropOnce(eui, int64(cnt)) {
+			if err != nil {
+				s.droppedUnknown.Add(1)
+			} else {
+				_ = s.cfg.Registry.CountDropped(eui, false)
+			}
+		}
 		sess.log.Info("uplink of an unknown or detached end-point dropped", "epEui", eui, "packetCnt", cnt)
 		return map[string]any{}, nil
 	}
@@ -195,9 +277,54 @@ func (sess *Session) onUplink(msg map[string]any) (map[string]any, *engine.OpErr
 	rec := reception(sess.BSEui, msg)
 	flags := [3]bool{flag(msg, "dlOpen"), flag(msg, "responseExp"), flag(msg, "dlAck")}
 	if !s.dedup.add(eui, int64(cnt), ep.LastPacketCnt, rec, data, format, flags) {
-		sess.log.Info("uplink with an old packet counter dropped", "epEui", eui, "packetCnt", cnt, "last", ep.LastPacketCnt)
+		if s.dedup.dropOnce(eui, int64(cnt)) {
+			_ = s.cfg.Registry.CountDropped(eui, true)
+		}
+		if s.warnReplay(eui) {
+			sess.log.Warn("uplink with an old packet counter dropped (replay protection). If the end-point reset its counter, reset it at the SC with POST /api/endpoints/{eui}/reset-packet-counter",
+				"epEui", eui, "packetCnt", cnt, "last", ep.LastPacketCnt)
+		} else {
+			sess.log.Debug("uplink with an old packet counter dropped", "epEui", eui, "packetCnt", cnt, "last", ep.LastPacketCnt)
+		}
 	}
 	return map[string]any{}, nil
+}
+
+// warnReplay reports whether a replay drop of an end-point is logged at WARN: once per
+// end-point and hour.
+func (s *Server) warnReplay(eui string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if t, ok := s.replayWarn[eui]; ok && time.Since(t) < time.Hour {
+		return false
+	}
+	s.replayWarn[eui] = time.Now()
+	return true
+}
+
+// DroppedUnknown returns the number of uplinks dropped because no end-point with the EUI
+// is registered, since the start.
+func (s *Server) DroppedUnknown() int64 { return s.droppedUnknown.Load() }
+
+// ResetPacketCounter makes the SC accept the next uplink of an end-point whatever its
+// packet counter, for a class Z end-point that restarted its counter (D-36 stays: the SC
+// never does this by itself). It sends attPrp again to every base station, so that they
+// start over too. It weakens the replay protection once and is logged as a security event.
+func (s *Server) ResetPacketCounter(eui string) (registry.EndPoint, error) {
+	before, err := s.cfg.Registry.EndPoint(eui)
+	if err != nil {
+		return before, err
+	}
+	if err := s.cfg.Registry.ResetPacketCounter(eui); err != nil {
+		return before, err
+	}
+	s.cfg.Log.Warn("security: packet counter of an end-point reset by the administrator, the next uplink is accepted with any packet counter",
+		"epEui", eui, "lastPacketCnt", before.LastPacketCnt)
+	ep, err := s.cfg.Registry.EndPoint(eui)
+	if err == nil {
+		s.propagate(ep, "")
+	}
+	return ep, err
 }
 
 func num(v any) float64 {
@@ -257,6 +384,7 @@ func (s *Server) propagateDetach(eui, except string) {
 }
 
 func (sess *Session) attPrp(ctx context.Context, ep registry.EndPoint) {
+	s := sess.srv
 	if ep.State != "attached" || ep.ShAddr == nil {
 		return
 	}
@@ -272,13 +400,17 @@ func (sess *Session) attPrp(ctx context.Context, ep registry.EndPoint) {
 	})
 	if _, err := sess.eng.Call(ctx, "attPrp", fields); err != nil {
 		sess.log.Warn("attach propagate failed", "epEui", ep.EUI, "err", err)
+		_ = s.cfg.Registry.Unpropagated(ep.EUI, sess.BSEui)
 		return
 	}
+	_ = s.cfg.Registry.Propagated(ep.EUI, sess.BSEui)
 	sess.log.Info("attachment propagated", "epEui", ep.EUI)
 }
 
 // syncEndPoints propagates every attached end-point to a base station after its connect.
+// A base station in a new session holds no attachment until it confirms the attPrp.
 func (s *Server) syncEndPoints(ctx context.Context, sess *Session) {
+	_ = s.cfg.Registry.ForgetAttachments(sess.BSEui)
 	eps, err := s.cfg.Registry.EndPoints(true)
 	if err != nil {
 		sess.log.Error("state sync", "err", err)
@@ -327,12 +459,13 @@ func (s *Server) pollStatus(ctx context.Context, sess *Session) {
 // Windows are closed in the order they were opened, by one goroutine, so that uplinks are
 // passed on in the order they arrived.
 type dedup struct {
-	window time.Duration
-	flush  func(registry.Uplink)
-	mu     sync.Mutex
-	open   map[string]*registry.Uplink
-	order  []dedupEntry
-	wake   chan struct{}
+	window  time.Duration
+	flush   func(registry.Uplink)
+	mu      sync.Mutex
+	open    map[string]*registry.Uplink
+	order   []dedupEntry
+	wake    chan struct{}
+	dropped map[string]time.Time // dropped uplinks, until the end of their window
 }
 
 type dedupEntry struct {
@@ -341,7 +474,7 @@ type dedupEntry struct {
 }
 
 func newDedup(window time.Duration, flush func(registry.Uplink)) *dedup {
-	d := &dedup{window: window, flush: flush, open: map[string]*registry.Uplink{}, wake: make(chan struct{}, 1)}
+	d := &dedup{window: window, flush: flush, open: map[string]*registry.Uplink{}, wake: make(chan struct{}, 1), dropped: map[string]time.Time{}}
 	go d.loop()
 	return d
 }
@@ -398,5 +531,24 @@ func (d *dedup) add(ep string, cnt, last int64, rec registry.Reception, data []b
 	case d.wake <- struct{}{}:
 	default:
 	}
+	return true
+}
+
+// dropOnce reports whether a dropped uplink is the first copy of its end-point and packet
+// counter within the window, so that it is counted once.
+func (d *dedup) dropOnce(ep string, cnt int64) bool {
+	key := ep + "/" + strconv.FormatInt(cnt, 10)
+	now := time.Now()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for k, until := range d.dropped {
+		if now.After(until) {
+			delete(d.dropped, k)
+		}
+	}
+	if _, ok := d.dropped[key]; ok {
+		return false
+	}
+	d.dropped[key] = now.Add(d.window)
 	return true
 }

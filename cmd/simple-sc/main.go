@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -114,7 +115,8 @@ func serve(cfg config.SC, env *app.Env, caDir string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	errc := make(chan error, 2)
+	errc := make(chan error, 3)
+	var servers sync.WaitGroup // BSSCI and SCACI, waited for before the registry closes
 
 	tlsCfg, err := serverTLS(cfg.BSSCI, caDir)
 	if err != nil {
@@ -170,7 +172,8 @@ func serve(cfg config.SC, env *app.Env, caDir string) error {
 			return fmt.Errorf("BSSCI listen: %w", err)
 		}
 		log.Info("BSSCI listening", "addr", cfg.BSSCI.Listen, "versions", env.Schemas.Versions(bssci.Interface), "unknown_base_stations", cfg.BSSCI.UnknownBaseStations)
-		go func() { errc <- bs.Serve(ctx, tls.NewListener(ln, tlsCfg)) }()
+		servers.Add(1)
+		go func() { err := bs.Serve(ctx, tls.NewListener(ln, tlsCfg)); servers.Done(); errc <- err }()
 	}
 	if ac != nil {
 		ac.SetBSSCI(bs)
@@ -179,7 +182,8 @@ func serve(cfg config.SC, env *app.Env, caDir string) error {
 			return fmt.Errorf("SCACI listen: %w", err)
 		}
 		log.Info("SCACI listening", "addr", cfg.SCACI.Listen, "versions", env.Schemas.Versions(scaci.Interface))
-		go func() { errc <- ac.Serve(ctx, tls.NewListener(ln, tlsCfg)) }()
+		servers.Add(1)
+		go func() { err := ac.Serve(ctx, tls.NewListener(ln, tlsCfg)); servers.Done(); errc <- err }()
 	}
 	if cfg.Admin.Listen != "" && cfg.Admin.Listen != "-" {
 		srv := &http.Server{Addr: cfg.Admin.Listen, Handler: (&api.API{Reg: reg, BSSCI: bs, SCACI: ac, SCEui: env.EUI, CA: labCA}).Handler(), ReadHeaderTimeout: 5 * time.Second}
@@ -192,12 +196,23 @@ func serve(cfg config.SC, env *app.Env, caDir string) error {
 		}()
 	}
 	log.Info("started", "version", buildinfo.Version)
+	var err2 error
 	select {
 	case <-ctx.Done():
-	case err := <-errc:
-		if err != nil {
-			return err
-		}
+	case err2 = <-errc:
+	}
+	// End the sessions and wait until they are written as retained sessions, so that base
+	// stations and Application Centers can resume after the restart.
+	stop()
+	done := make(chan struct{})
+	go func() { servers.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		log.Warn("sessions did not end within 10 s, not all of them can resume")
+	}
+	if err2 != nil {
+		return err2
 	}
 	log.Info("stopped")
 	return nil

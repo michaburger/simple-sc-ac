@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/michaburger/simple-sc-ac/internal/common/idt"
@@ -91,10 +92,14 @@ type Server struct {
 	mem      *version.Memory
 	dedup    *dedup
 
-	mu       sync.Mutex
-	sessions map[string]*Session // by bsEui text
-	attaches map[string]attachClaim
-	retained session.Retained
+	mu         sync.Mutex
+	sessions   map[string]*Session // by bsEui text
+	attaches   map[string]attachClaim
+	detaches   map[string]attachClaim
+	replayWarn map[string]time.Time // last WARN of a replay drop per end-point
+	retained   session.Retained
+
+	droppedUnknown atomic.Int64
 }
 
 type attachClaim struct {
@@ -128,16 +133,24 @@ func New(cfg Config) (*Server, error) {
 	if cfg.SessionRetention == 0 {
 		cfg.SessionRetention = 48 * time.Hour
 	}
-	s := &Server{cfg: cfg, versions: vs, mem: version.NewMemory(), sessions: map[string]*Session{}, attaches: map[string]attachClaim{}}
+	s := &Server{cfg: cfg, versions: vs, mem: version.NewMemory(), sessions: map[string]*Session{}, attaches: map[string]attachClaim{},
+		detaches: map[string]attachClaim{}, replayWarn: map[string]time.Time{}}
 	s.retained.Retention = cfg.SessionRetention
+	cfg.Registry.RetainedSessions(Interface).Attach(&s.retained, cfg.Log)
 	s.dedup = newDedup(cfg.DedupWindow, s.storeUplink)
 	return s, nil
 }
 
-// Serve accepts connections on ln until ctx ends.
+// Serve accepts connections on ln until ctx ends. It returns after every session has
+// ended, so that the retained sessions are written before the registry is closed.
 func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	go func() { <-ctx.Done(); ln.Close() }()
 	_ = s.cfg.Registry.ResetConnections()
+	var wg sync.WaitGroup
+	defer func() {
+		wg.Wait()
+		s.dedup.flushAll() // no session left: store what waits in the deduplication window
+	}()
 	for {
 		c, err := ln.Accept()
 		if err != nil {
@@ -146,7 +159,8 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 			}
 			return err
 		}
-		go s.handle(ctx, c)
+		wg.Add(1)
+		go func() { defer wg.Done(); s.handle(ctx, c) }()
 	}
 }
 
@@ -158,13 +172,16 @@ type Session struct {
 	State   string // registry state at connect: enabled or pending
 	Class   string
 	Bidi    bool
-	eng     *engine.Engine
-	sch     *schema.Schema
-	ready   chan struct{} // closed after conCmp
-	once    sync.Once
-	mu      sync.Mutex
-	pending map[int64]pendingAttach // attach opId -> data, committed on attCmp
-	log     *slog.Logger
+	// Vendor, model and software version as the base station sent them in con.
+	Vendor, Model, SwVersion string
+	eng                      *engine.Engine
+	sch                      *schema.Schema
+	ready                    chan struct{} // closed after conCmp
+	once                     sync.Once
+	mu                       sync.Mutex
+	pending                  map[int64]pendingAttach // attach opId -> data, committed on attCmp
+	pendingDet               map[int64]pendingDetach // detach opId -> data, committed on detCmp
+	log                      *slog.Logger
 
 	bsUuid, scUuid []byte
 	resume         *session.State // the previous session, when this one resumes it
@@ -253,6 +270,9 @@ func (s *Server) handle(ctx context.Context, raw net.Conn) {
 			sess.resume, sess.scUuid = &st, st.OwnUUID
 		}
 		sess.Bidi, _ = con["bidi"].(bool)
+		sess.Vendor, _ = con["vendor"].(string)
+		sess.Model, _ = con["model"].(string)
+		sess.SwVersion, _ = con["swVersion"].(string)
 		sess.Class, _ = con["bsClass"].(string)
 		if sess.Class == "" { // BSSCI 1.0 has no class
 			sess.Class = "z"
@@ -287,8 +307,12 @@ func (s *Server) handle(ctx context.Context, raw net.Conn) {
 	err = eng.Run(runCtx, rc)
 	close(done)
 	s.drop(sess)
-	if conErr == nil {
+	switch {
+	case conErr != nil:
+	case err != nil:
 		log.Info("base station disconnected", "err", err)
+	default: // a clean close has no error to report (E23)
+		log.Info("base station disconnected")
 	}
 }
 
@@ -372,8 +396,29 @@ func (s *Server) retain(sess *Session) {
 		return
 	}
 	next, last, seen := sess.eng.IDs()
+	if r := sess.resume; r != nil && r.PeerSeen && (!seen || last < r.LastPeer) {
+		last, seen = r.LastPeer, true // nothing new from the base station since the resume
+	}
 	s.retained.Keep(sess.BSEui, session.State{OwnUUID: sess.scUuid, PeerUUID: sess.bsUuid, Version: sess.Version,
 		NextOwn: next, LastPeer: last, PeerSeen: seen})
+}
+
+// flushAll stores every uplink that is still in its deduplication window, at shutdown, so
+// that it is not lost when the registry closes.
+func (d *dedup) flushAll() {
+	d.mu.Lock()
+	var due []registry.Uplink
+	for _, e := range d.order {
+		if u, ok := d.open[e.key]; ok {
+			due = append(due, *u)
+			delete(d.open, e.key)
+		}
+	}
+	d.order = nil
+	d.mu.Unlock()
+	for _, u := range due {
+		d.flush(u)
+	}
 }
 
 func optInt(v any) *int64 {
@@ -454,6 +499,19 @@ func (sess *Session) complete(op *schema.Operation, opID int64, msg map[string]a
 		if ok && err == nil {
 			sess.srv.commitAttach(sess, pa)
 		}
+	case "det":
+		sess.mu.Lock()
+		pd, ok := sess.pendingDet[opID]
+		delete(sess.pendingDet, opID)
+		sess.mu.Unlock()
+		switch {
+		case !ok: // refused, or a repeated detach of a detached end-point
+		case err != nil:
+			sess.srv.releaseDetach(pd.eui, sess.BSEui)
+			sess.log.Warn("detach not completed by the base station, the end-point stays attached", "epEui", pd.eui, "err", err)
+		default:
+			sess.srv.commitDetach(sess, pd)
+		}
 	case "discon":
 		sess.eng.Close()
 	}
@@ -461,7 +519,8 @@ func (sess *Session) complete(op *schema.Operation, opID int64, msg map[string]a
 
 // established runs after conCmp: registry update, state sync, status polling.
 func (s *Server) established(ctx context.Context, sess *Session) {
-	_ = s.cfg.Registry.Connected(registry.BaseStation{EUI: sess.BSEui, Version: sess.Version, Class: sess.Class, Bidi: sess.Bidi})
+	_ = s.cfg.Registry.Connected(registry.BaseStation{EUI: sess.BSEui, Version: sess.Version, Class: sess.Class, Bidi: sess.Bidi,
+		Vendor: sess.Vendor, Model: sess.Model, SwVersion: sess.SwVersion})
 	if sess.resume != nil {
 		sess.log.Info("base station connected, session resumed", "state", sess.State, "class", sess.Class)
 	} else {

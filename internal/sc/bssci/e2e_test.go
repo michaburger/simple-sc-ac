@@ -48,9 +48,16 @@ type lab struct {
 	dir    string
 	trace  *trace.Memory
 	cancel context.CancelFunc
+	served chan struct{} // closed when Serve returned
 }
 
 func newLab(t *testing.T, policy version.Policy, unknown string) *lab {
+	t.Helper()
+	return newLabWith(t, policy, unknown, nil)
+}
+
+// newLabWith is newLab with an Events receiver.
+func newLabWith(t *testing.T, policy version.Policy, unknown string, events Events) *lab {
 	t.Helper()
 	l := &lab{t: t, set: schemas(t), dir: t.TempDir(), trace: &trace.Memory{}}
 	var err error
@@ -72,7 +79,7 @@ func newLab(t *testing.T, policy version.Policy, unknown string) *lab {
 		log = slog.New(slog.NewTextHandler(os.Stderr, nil))
 	}
 	l.srv, err = New(Config{
-		SCEui: 0x02000000000000AA, Schemas: l.set, Registry: l.reg, Log: log, Trace: l.trace,
+		Events: events, SCEui: 0x02000000000000AA, Schemas: l.set, Registry: l.reg, Log: log, Trace: l.trace,
 		TLS:    &tls.Config{Certificates: []tls.Certificate{cert}, ClientCAs: l.ca.Pool(), ClientAuth: tls.RequireAndVerifyClientCert, MinVersion: tls.VersionTLS12},
 		Policy: policy, Mode: engine.Lenient, Unknown: unknown, ResponseTimeout: 2 * time.Second, DedupWindow: 300 * time.Millisecond,
 		StatusInterval: time.Hour, Name: "test",
@@ -87,7 +94,8 @@ func newLab(t *testing.T, policy version.Policy, unknown string) *lab {
 	l.addr = ln.Addr().String()
 	ctx, cancel := context.WithCancel(context.Background())
 	l.cancel = cancel
-	go func() { _ = l.srv.Serve(ctx, tls.NewListener(ln, l.srv.cfg.TLS)) }()
+	l.served = make(chan struct{})
+	go func() { _ = l.srv.Serve(ctx, tls.NewListener(ln, l.srv.cfg.TLS)); close(l.served) }()
 	t.Cleanup(cancel)
 	return l
 }
@@ -222,6 +230,10 @@ func TestConnectChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer b.Close()
+	waitFor(t, "con data stored", func() bool {
+		st, _ := l.reg.BaseStation(idt.EUI64(0x02000000000000C1).String())
+		return st.Vendor == "simple-sc-ac" && st.Model == "sim-bs" && st.Connected
+	})
 	if _, err := l.dial(0x02000000000000C1, "1.1.0"); !isCode(err, engine.EPERM) {
 		t.Fatalf("second session with the same EUI: %v", err)
 	}

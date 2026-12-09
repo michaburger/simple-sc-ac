@@ -75,6 +75,30 @@ func (s *Store) SetDecoded(id int64, decoded, errText string) error {
 	return err
 }
 
+// SetNote sets the note of an uplink, see NoteEmpty.
+func (s *Store) SetNote(id int64, note string) error {
+	_, err := s.db.Exec(`UPDATE uplink SET note = ? WHERE id = ?`, note, id)
+	return err
+}
+
+// EndPointsWithBlueprint returns the EUIs of the end-points decoded with a blueprint.
+func (s *Store) EndPointsWithBlueprint(typeEUI string) ([]string, error) {
+	rows, err := s.db.Query(`SELECT ep_eui FROM end_point WHERE blueprint = ? ORDER BY ep_eui`, typeEUI)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var e string
+		if err := rows.Scan(&e); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
 // SetEndPointBlueprint sets the blueprint of an end-point, empty for none.
 func (s *Store) SetEndPointBlueprint(eui, typeEUI string) error {
 	res, err := s.db.Exec(`UPDATE end_point SET blueprint = ? WHERE ep_eui = ?`, typeEUI, eui)

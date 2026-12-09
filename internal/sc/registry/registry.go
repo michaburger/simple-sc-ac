@@ -150,21 +150,28 @@ func (r *Registry) SetStatus(eui string, status map[string]any) error {
 
 // EndPoint is one end-point entry.
 type EndPoint struct {
-	EUI           string `json:"epEui"`
-	OwnerAC       string `json:"ownerAc"`
-	Class         string `json:"class"`
-	NwkKey        string `json:"-"`
-	ShAddr        *int   `json:"shAddr,omitempty"`
-	PreAttach     bool   `json:"preAttach"`
-	AttachCnt     int64  `json:"attachCnt"`
-	LastPacketCnt int64  `json:"lastPacketCnt"`
-	State         string `json:"state"`
-	NwkSnKey      string `json:"-"`
-	DualChan      bool   `json:"dualChan"`
-	Repetition    bool   `json:"repetition"`
-	WideCarrOff   bool   `json:"wideCarrOff"`
-	LongBlkDist   bool   `json:"longBlkDist"`
-	AttachedVia   string `json:"attachedVia"`
+	EUI           string         `json:"epEui"`
+	OwnerAC       string         `json:"ownerAc"`
+	Class         string         `json:"class"`
+	NwkKey        string         `json:"-"`
+	ShAddr        *idt.ShortAddr `json:"shAddr,omitempty"`
+	PreAttach     bool           `json:"preAttach"`
+	AttachCnt     int64          `json:"attachCnt"`
+	LastPacketCnt int64          `json:"lastPacketCnt"`
+	State         string         `json:"state"`
+	NwkSnKey      string         `json:"-"`
+	DualChan      bool           `json:"dualChan"`
+	Repetition    bool           `json:"repetition"`
+	WideCarrOff   bool           `json:"wideCarrOff"`
+	LongBlkDist   bool           `json:"longBlkDist"`
+	AttachedVia   string         `json:"attachedVia"`
+	// Diagnostics: uplinks dropped because the end-point was not attached, uplinks dropped
+	// as a replay (packet counter not above lastPacketCnt), the SC time of the last attPrp
+	// a base station confirmed and of the last stored uplink, in ns UTC, 0 = never.
+	DroppedDetached int64 `json:"uplinksDroppedDetached"`
+	DroppedReplay   int64 `json:"uplinksDroppedReplay"`
+	AttPrpAt        int64 `json:"attPrpAt"`
+	LastUplinkAt    int64 `json:"lastUplinkAt"`
 }
 
 // Bidi reports whether the end-point receives downlinks.
@@ -197,21 +204,27 @@ func (r *Registry) PutEndPoint(e EndPoint) error {
 		long_blk_dist = excluded.long_blk_dist, attached_via = '', updated_ns = excluded.updated_ns`,
 		e.EUI, e.OwnerAC, e.Class, e.NwkKey, e.ShAddr, b2i(e.PreAttach), e.AttachCnt, e.LastPacketCnt, state, snKey,
 		b2i(e.DualChan), b2i(e.Repetition), b2i(e.WideCarrOff), b2i(e.LongBlkDist), now())
+	if err != nil {
+		return err
+	}
+	_, err = r.db.Exec(`DELETE FROM ep_attachment WHERE ep_eui = ?`, e.EUI)
 	return err
 }
 
-const epCols = `ep_eui, owner_ac, class, nwk_key, sh_addr, pre_attach, attach_cnt, last_packet_cnt, state, nwk_sn_key, dual_chan, repetition, wide_carr_off, long_blk_dist, attached_via`
+const epCols = `ep_eui, owner_ac, class, nwk_key, sh_addr, pre_attach, attach_cnt, last_packet_cnt, state, nwk_sn_key, dual_chan, repetition, wide_carr_off, long_blk_dist, attached_via,
+	dropped_detached, dropped_replay, att_prp_ns, last_uplink_ns`
 
 func scanEP(s scanner) (EndPoint, error) {
 	var e EndPoint
 	var sh sql.NullInt64
 	var pre, dc, rep, wco, lbd int
-	err := s.Scan(&e.EUI, &e.OwnerAC, &e.Class, &e.NwkKey, &sh, &pre, &e.AttachCnt, &e.LastPacketCnt, &e.State, &e.NwkSnKey, &dc, &rep, &wco, &lbd, &e.AttachedVia)
+	err := s.Scan(&e.EUI, &e.OwnerAC, &e.Class, &e.NwkKey, &sh, &pre, &e.AttachCnt, &e.LastPacketCnt, &e.State, &e.NwkSnKey, &dc, &rep, &wco, &lbd, &e.AttachedVia,
+		&e.DroppedDetached, &e.DroppedReplay, &e.AttPrpAt, &e.LastUplinkAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return e, ErrNotFound
 	}
 	if sh.Valid {
-		v := int(sh.Int64)
+		v := idt.ShortAddr(sh.Int64)
 		e.ShAddr = &v
 	}
 	e.PreAttach, e.DualChan, e.Repetition, e.WideCarrOff, e.LongBlkDist = pre == 1, dc == 1, rep == 1, wco == 1, lbd == 1
@@ -255,20 +268,95 @@ func (r *Registry) DeleteEndPoint(eui string) error {
 		return ErrNotFound
 	}
 	_, _ = r.db.Exec(`DELETE FROM ep_reception WHERE ep_eui = ?`, eui)
+	_, _ = r.db.Exec(`DELETE FROM ep_attachment WHERE ep_eui = ?`, eui)
 	return nil
 }
 
-// Attached records an accepted over-the-air attach.
+// Attached records an accepted over-the-air attach. The base station of the attach is the
+// only one that holds the new attachment until the others confirm an attPrp.
 func (r *Registry) Attached(eui string, attachCnt int64, snKey string, shAddr int, e EndPoint, viaBS string) error {
-	_, err := r.db.Exec(`UPDATE end_point SET state = 'attached', attach_cnt = ?, nwk_sn_key = ?, sh_addr = ?, last_packet_cnt = -1,
+	tx, err := r.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	t := now()
+	if _, err := tx.Exec(`UPDATE end_point SET state = 'attached', attach_cnt = ?, nwk_sn_key = ?, sh_addr = ?, last_packet_cnt = -1,
 		dual_chan = ?, repetition = ?, wide_carr_off = ?, long_blk_dist = ?, attached_via = ?, updated_ns = ? WHERE ep_eui = ?`,
-		attachCnt, snKey, shAddr, b2i(e.DualChan), b2i(e.Repetition), b2i(e.WideCarrOff), b2i(e.LongBlkDist), viaBS, now(), eui)
+		attachCnt, snKey, shAddr, b2i(e.DualChan), b2i(e.Repetition), b2i(e.WideCarrOff), b2i(e.LongBlkDist), viaBS, t, eui); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM ep_attachment WHERE ep_eui = ?`, eui); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO ep_attachment VALUES (?, ?, ?)`, eui, viaBS, t); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// Detached records a detach. No base station holds the attachment any more.
+func (r *Registry) Detached(eui string) error {
+	if _, err := r.db.Exec(`UPDATE end_point SET state = 'detached', nwk_sn_key = '', updated_ns = ? WHERE ep_eui = ?`, now(), eui); err != nil {
+		return err
+	}
+	_, err := r.db.Exec(`DELETE FROM ep_attachment WHERE ep_eui = ?`, eui)
 	return err
 }
 
-// Detached records a detach.
-func (r *Registry) Detached(eui string) error {
-	_, err := r.db.Exec(`UPDATE end_point SET state = 'detached', nwk_sn_key = '', updated_ns = ? WHERE ep_eui = ?`, now(), eui)
+// Propagated records that a base station confirmed the attPrp of an end-point.
+func (r *Registry) Propagated(eui, bsEui string) error {
+	t := now()
+	if _, err := r.db.Exec(`INSERT INTO ep_attachment VALUES (?, ?, ?) ON CONFLICT (ep_eui, bs_eui) DO UPDATE SET at_ns = excluded.at_ns`, eui, bsEui, t); err != nil {
+		return err
+	}
+	_, err := r.db.Exec(`UPDATE end_point SET att_prp_ns = ? WHERE ep_eui = ?`, t, eui)
+	return err
+}
+
+// Unpropagated records that a base station no longer holds the attachment of an end-point.
+func (r *Registry) Unpropagated(eui, bsEui string) error {
+	_, err := r.db.Exec(`DELETE FROM ep_attachment WHERE ep_eui = ? AND bs_eui = ?`, eui, bsEui)
+	return err
+}
+
+// ForgetAttachments records that a base station holds no attachment, e.g. after it
+// started a new session.
+func (r *Registry) ForgetAttachments(bsEui string) error {
+	_, err := r.db.Exec(`DELETE FROM ep_attachment WHERE bs_eui = ?`, bsEui)
+	return err
+}
+
+// AttachedAt reports whether an attached end-point is known to a base station: it attached
+// through it, or the base station confirmed the attPrp.
+func (r *Registry) AttachedAt(eui, bsEui string) (bool, error) {
+	var n int
+	err := r.db.QueryRow(`SELECT COUNT(*) FROM ep_attachment a JOIN end_point e ON e.ep_eui = a.ep_eui
+		WHERE a.ep_eui = ? AND a.bs_eui = ? AND e.state = 'attached'`, eui, bsEui).Scan(&n)
+	return n > 0, err
+}
+
+// ResetPacketCounter sets the last packet counter of an end-point to -1, so that the next
+// uplink is accepted whatever its counter.
+func (r *Registry) ResetPacketCounter(eui string) error {
+	res, err := r.db.Exec(`UPDATE end_point SET last_packet_cnt = -1, updated_ns = ? WHERE ep_eui = ?`, now(), eui)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// CountDropped adds one to a dropped-uplink counter of an end-point: replay true for a
+// packet counter that is not above the stored one, false for a not attached end-point.
+func (r *Registry) CountDropped(eui string, replay bool) error {
+	col := "dropped_detached"
+	if replay {
+		col = "dropped_replay"
+	}
+	_, err := r.db.Exec(`UPDATE end_point SET `+col+` = `+col+` + 1 WHERE ep_eui = ?`, eui)
 	return err
 }
 
@@ -321,13 +409,14 @@ func (r *Registry) StoreUplink(u Uplink) (int64, error) {
 	}
 	defer tx.Rollback()
 	meta, _ := json.Marshal(uplinkMeta{u.DlOpen, u.ResponseExp, u.DlAck})
+	t := now()
 	res, err := tx.Exec(`INSERT INTO uplink (ep_eui, packet_cnt, rx_ns, format, payload, receptions, meta) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		u.EPEui, u.PacketCnt, u.RxNs, u.Format, u.Payload, string(recs), string(meta))
 	if err != nil {
 		return 0, err
 	}
 	id, _ := res.LastInsertId()
-	if _, err := tx.Exec(`UPDATE end_point SET last_packet_cnt = MAX(last_packet_cnt, ?), updated_ns = ? WHERE ep_eui = ?`, u.PacketCnt, now(), u.EPEui); err != nil {
+	if _, err := tx.Exec(`UPDATE end_point SET last_packet_cnt = MAX(last_packet_cnt, ?), updated_ns = ?, last_uplink_ns = ? WHERE ep_eui = ?`, u.PacketCnt, t, t, u.EPEui); err != nil {
 		return 0, err
 	}
 	for _, rc := range u.Receptions {

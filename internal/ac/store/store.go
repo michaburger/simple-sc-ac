@@ -48,18 +48,18 @@ func b2i(b bool) int {
 
 // EndPoint is an end-point of this AC.
 type EndPoint struct {
-	EUI         string `json:"epEui"`
-	Name        string `json:"name,omitempty"`
-	Class       string `json:"class"`
-	NwkKey      string `json:"-"`
-	ShAddr      *int   `json:"shAddr,omitempty"`
-	PreAttach   bool   `json:"preAttach"`
-	AttachCnt   int64  `json:"attachCnt"`
-	PacketCnt   int64  `json:"packetCnt"`
-	DualChan    bool   `json:"dualChan"`
-	Repetition  bool   `json:"repetition"`
-	WideCarrOff bool   `json:"wideCarrOff"`
-	LongBlkDist bool   `json:"longBlkDist"`
+	EUI         string         `json:"epEui"`
+	Name        string         `json:"name,omitempty"`
+	Class       string         `json:"class"`
+	NwkKey      string         `json:"-"`
+	ShAddr      *idt.ShortAddr `json:"shAddr,omitempty"`
+	PreAttach   bool           `json:"preAttach"`
+	AttachCnt   int64          `json:"attachCnt"`
+	PacketCnt   int64          `json:"packetCnt"`
+	DualChan    bool           `json:"dualChan"`
+	Repetition  bool           `json:"repetition"`
+	WideCarrOff bool           `json:"wideCarrOff"`
+	LongBlkDist bool           `json:"longBlkDist"`
 	// Profile is the SCACI profile of the end-point, empty for none.
 	Profile string `json:"profile,omitempty"`
 	// RegExtra are further fields of SCACI reg, e.g. syncUphold or ulUlp, by their SCACI
@@ -147,7 +147,7 @@ func scanEP(r scanner) (EndPoint, error) {
 		e.Passport = json.RawMessage(pass)
 	}
 	if sh.Valid {
-		v := int(sh.Int64)
+		v := idt.ShortAddr(sh.Int64)
 		e.ShAddr = &v
 	}
 	e.PreAttach, e.DualChan, e.Repetition, e.WideCarrOff, e.LongBlkDist = pre == 1, dc == 1, rep == 1, wco == 1, lbd == 1
@@ -237,6 +237,14 @@ type State struct {
 	LastPacketCnt int64  `json:"lastPacketCnt"`
 	LastSC        string `json:"lastServiceCenter"`
 	LastBS        string `json:"lastBaseStation"`
+	// AttachCnt is the attach counter of the last over-the-air attach or detach the
+	// Service Center reported, nil if none was reported.
+	AttachCnt *int64 `json:"attachCnt,omitempty"`
+	// SessionNs is when the current session started: an attach, or a packet counter that
+	// went down. 0: unknown.
+	SessionNs int64 `json:"sessionNs,omitempty"`
+	// DetachPacketCnt is the packet counter of the last detach, -1 none.
+	DetachPacketCnt int64 `json:"-"`
 }
 
 // SetStatus records an end-point status (attached, detached, ...).
@@ -250,12 +258,37 @@ func (s *Store) SetStatus(ep, status, sc, bs string) error {
 // StateOf returns the state of an end-point.
 func (s *Store) StateOf(ep string) (State, error) {
 	var st State
-	err := s.db.QueryRow(`SELECT status, last_seen_ns, last_packet_cnt, last_sc, last_bs FROM ep_state WHERE ep_eui = ?`, ep).
-		Scan(&st.Status, &st.LastSeenNs, &st.LastPacketCnt, &st.LastSC, &st.LastBS)
+	var attach sql.NullInt64
+	err := s.db.QueryRow(`SELECT status, last_seen_ns, last_packet_cnt, last_sc, last_bs, attach_cnt, session_ns, detach_packet_cnt FROM ep_state WHERE ep_eui = ?`, ep).
+		Scan(&st.Status, &st.LastSeenNs, &st.LastPacketCnt, &st.LastSC, &st.LastBS, &attach, &st.SessionNs, &st.DetachPacketCnt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return st, ErrNotFound
 	}
+	if attach.Valid {
+		st.AttachCnt = &attach.Int64
+	}
 	return st, err
+}
+
+// Attached starts a new session after an over-the-air attach: the attach counter of the
+// Service Center, packet counter -1 (the end-point starts again at 0), no detach.
+// Downlinks sent before this point are not acknowledged by later uplinks.
+func (s *Store) Attached(ep string, attachCnt int64) error {
+	_, err := s.db.Exec(`UPDATE ep_state SET attach_cnt = ?, last_packet_cnt = -1, session_ns = ?, detach_packet_cnt = -1 WHERE ep_eui = ?`, attachCnt, now(), ep)
+	return err
+}
+
+// Detached records an over-the-air detach with the packet counter of the detach message
+// and, if known, the attach counter. A stored empty uplink with this counter is the
+// detach message: its note becomes "detach".
+func (s *Store) Detached(ep string, attachCnt *int64, packetCnt int64) error {
+	if _, err := s.db.Exec(`UPDATE ep_state SET attach_cnt = COALESCE(?, attach_cnt), detach_packet_cnt = ?, last_packet_cnt = MAX(last_packet_cnt, ?) WHERE ep_eui = ?`,
+		attachCnt, packetCnt, packetCnt, ep); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`UPDATE uplink SET note = ? WHERE note = ? AND id = (SELECT id FROM uplink WHERE ep_eui = ? AND packet_cnt = ? ORDER BY id DESC LIMIT 1)`,
+		NoteDetach, NoteEmpty, ep, packetCnt)
+	return err
 }
 
 // Uplink as received from a Service Center.
@@ -268,9 +301,38 @@ type Uplink struct {
 	Format     int64            `json:"format"`
 	Payload    string           `json:"userData"`
 	Receptions []map[string]any `json:"baseStations"`
+	// Flags of SCACI ulData, nil for uplinks stored before simple-ac kept them.
+	// Duplicate is nil when the Service Center did not send it.
+	DlOpen      *bool `json:"dlOpen,omitempty"`
+	ResponseExp *bool `json:"responseExp,omitempty"`
+	DlAck       *bool `json:"dlAck,omitempty"`
+	Duplicate   *bool `json:"duplicate,omitempty"`
 	// Values are the decoded values, DecodeError why decoding failed.
 	Values      json.RawMessage `json:"values,omitempty"`
 	DecodeError string          `json:"decodeError,omitempty"`
+	// Note says why an uplink was not decoded: NoteEmpty or NoteDetach.
+	Note string `json:"note,omitempty"`
+}
+
+// Notes of an uplink.
+const (
+	NoteEmpty  = "empty payload"
+	NoteDetach = "detach"
+)
+
+func nullBool(b *bool) any {
+	if b == nil {
+		return nil
+	}
+	return b2i(*b)
+}
+
+func boolPtr(v sql.NullInt64) *bool {
+	if !v.Valid {
+		return nil
+	}
+	b := v.Int64 != 0
+	return &b
 }
 
 // AddUplink stores an uplink and updates the state. It returns false for a packet
@@ -288,15 +350,20 @@ func (s *Store) AddUplinkID(u Uplink) (int64, bool, error) {
 	}
 	defer tx.Rollback()
 	var n int
-	if err := tx.QueryRow(`SELECT COUNT(*) FROM uplink WHERE ep_eui = ? AND packet_cnt = ? AND rx_ns > ?`, u.EPEui, u.PacketCnt, u.RxNs-int64(time.Minute)).Scan(&n); err != nil {
+	// The same packet counter within a minute, in the current session: the counter starts
+	// again after an attach.
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM uplink WHERE ep_eui = ? AND packet_cnt = ? AND rx_ns > ?
+		AND received_ns >= COALESCE((SELECT session_ns FROM ep_state WHERE ep_eui = ?), 0)`,
+		u.EPEui, u.PacketCnt, u.RxNs-int64(time.Minute), u.EPEui).Scan(&n); err != nil {
 		return 0, false, err
 	}
 	if n > 0 {
 		return 0, false, nil
 	}
 	recs, _ := json.Marshal(u.Receptions)
-	res, err := tx.Exec(`INSERT INTO uplink (sc_name, ep_eui, packet_cnt, rx_ns, format, payload, receptions, received_ns) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		u.SC, u.EPEui, u.PacketCnt, u.RxNs, u.Format, u.Payload, string(recs), now())
+	res, err := tx.Exec(`INSERT INTO uplink (sc_name, ep_eui, packet_cnt, rx_ns, format, payload, receptions, received_ns, dl_open, response_exp, dl_ack, duplicate, note)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		u.SC, u.EPEui, u.PacketCnt, u.RxNs, u.Format, u.Payload, string(recs), now(), nullBool(u.DlOpen), nullBool(u.ResponseExp), nullBool(u.DlAck), nullBool(u.Duplicate), u.Note)
 	if err != nil {
 		return 0, false, err
 	}
@@ -307,8 +374,11 @@ func (s *Store) AddUplinkID(u Uplink) (int64, bool, error) {
 			bs = b
 		}
 	}
+	// A packet counter that goes down starts a new session: the end-point attached again
+	// without the Service Center reporting it. All SET expressions see the old row.
 	if _, err := tx.Exec(`INSERT INTO ep_state (ep_eui, status, last_seen_ns, last_packet_cnt, last_sc, last_bs) VALUES (?, 'attached', ?, ?, ?, ?)
-		ON CONFLICT (ep_eui) DO UPDATE SET last_seen_ns = excluded.last_seen_ns, last_packet_cnt = MAX(last_packet_cnt, excluded.last_packet_cnt),
+		ON CONFLICT (ep_eui) DO UPDATE SET last_seen_ns = excluded.last_seen_ns, last_packet_cnt = excluded.last_packet_cnt,
+		session_ns = CASE WHEN excluded.last_packet_cnt < last_packet_cnt THEN excluded.last_seen_ns ELSE session_ns END,
 		last_sc = excluded.last_sc, last_bs = excluded.last_bs`, u.EPEui, now(), u.PacketCnt, u.SC, bs); err != nil {
 		return 0, false, err
 	}
@@ -347,13 +417,34 @@ func (s *Store) AddReceptions(ep string, packetCnt int64, recs []map[string]any)
 
 // Uplinks returns the newest uplinks, optionally of one end-point.
 func (s *Store) Uplinks(ep string, limit int) ([]Uplink, error) {
-	q, args := `SELECT id, sc_name, ep_eui, packet_cnt, rx_ns, format, payload, receptions, decoded, decode_error FROM uplink`, []any{}
+	q, args := `SELECT `+ulCols+` FROM uplink`, []any{}
 	if ep != "" {
 		q += ` WHERE ep_eui = ?`
 		args = append(args, ep)
 	}
 	q += ` ORDER BY id DESC LIMIT ?`
 	args = append(args, limit)
+	return s.queryUplinks(q, args...)
+}
+
+// UplinksSince returns the uplinks of the given end-points with an id above after, oldest
+// first, at most limit. For decoding stored uplinks again in batches.
+func (s *Store) UplinksSince(eps []string, after int64, limit int) ([]Uplink, error) {
+	if len(eps) == 0 {
+		return nil, nil
+	}
+	q := `SELECT ` + ulCols + ` FROM uplink WHERE id > ? AND ep_eui IN (?` + strings.Repeat(", ?", len(eps)-1) + `) ORDER BY id LIMIT ?`
+	args := []any{after}
+	for _, e := range eps {
+		args = append(args, e)
+	}
+	args = append(args, limit)
+	return s.queryUplinks(q, args...)
+}
+
+const ulCols = `id, sc_name, ep_eui, packet_cnt, rx_ns, format, payload, receptions, decoded, decode_error, dl_open, response_exp, dl_ack, duplicate, note`
+
+func (s *Store) queryUplinks(q string, args ...any) ([]Uplink, error) {
 	rows, err := s.db.Query(q, args...)
 	if err != nil {
 		return nil, err
@@ -363,12 +454,15 @@ func (s *Store) Uplinks(ep string, limit int) ([]Uplink, error) {
 	for rows.Next() {
 		var u Uplink
 		var recs, decoded string
-		if err := rows.Scan(&u.ID, &u.SC, &u.EPEui, &u.PacketCnt, &u.RxNs, &u.Format, &u.Payload, &recs, &decoded, &u.DecodeError); err != nil {
+		var open, resp, ack, dup sql.NullInt64
+		if err := rows.Scan(&u.ID, &u.SC, &u.EPEui, &u.PacketCnt, &u.RxNs, &u.Format, &u.Payload, &recs, &decoded, &u.DecodeError,
+			&open, &resp, &ack, &dup, &u.Note); err != nil {
 			return nil, err
 		}
 		if decoded != "" {
 			u.Values = json.RawMessage(decoded)
 		}
+		u.DlOpen, u.ResponseExp, u.DlAck, u.Duplicate = boolPtr(open), boolPtr(resp), boolPtr(ack), boolPtr(dup)
 		dec := json.NewDecoder(strings.NewReader(recs))
 		dec.UseNumber() // nanosecond times above 2^53 stay exact
 		_ = dec.Decode(&u.Receptions)

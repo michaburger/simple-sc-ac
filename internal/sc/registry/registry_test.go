@@ -3,6 +3,8 @@ package registry
 import (
 	"path/filepath"
 	"testing"
+
+	"github.com/michaburger/simple-sc-ac/internal/common/idt"
 )
 
 const testKey = "000102030405060708090A0B0C0D0E0F" // generated, not a device key
@@ -56,7 +58,7 @@ func TestEndPointLifecycle(t *testing.T) {
 	if err := r.PutEndPoint(EndPoint{EUI: "02-00-00-00-00-00-00-02", Class: "z", NwkKey: testKey, PreAttach: true}); err == nil {
 		t.Fatal("pre-attach without short address accepted")
 	}
-	sh := 0x1A2B
+	sh := idt.ShortAddr(0x1A2B)
 	if err := r.PutEndPoint(EndPoint{EUI: "02-00-00-00-00-00-00-02", Class: "z", NwkKey: testKey, PreAttach: true, ShAddr: &sh, LastPacketCnt: -1}); err != nil {
 		t.Fatal(err)
 	}

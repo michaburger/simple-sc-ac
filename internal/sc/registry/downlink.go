@@ -13,10 +13,13 @@ type Downlink struct {
 	ACQueID   int64          `json:"acQueId"`
 	EPEui     string         `json:"epEui"`
 	BSEui     string         `json:"bsEui"`
-	State     string         `json:"state"` // queued, sent, expired, invalid, revoked
+	State     string         `json:"state"` // queued, sent, expired, invalid, revoked, failed
 	CreatedNs int64          `json:"createdNs"`
 	UpdatedNs int64          `json:"updatedNs"`
 	Result    map[string]any `json:"result,omitempty"`
+	// ErrorCode and Error are the POSIX code and the message of a refused request (failed).
+	ErrorCode int64  `json:"errorCode,omitempty"`
+	Error     string `json:"error,omitempty"`
 }
 
 // AddDownlink stores a queued downlink and returns its queue ID towards the base station.
@@ -30,12 +33,12 @@ func (r *Registry) AddDownlink(d Downlink) (int64, error) {
 	return res.LastInsertId()
 }
 
-const dlCols = `id, ac_eui, ac_que_id, ep_eui, bs_eui, state, created_ns, updated_ns, result`
+const dlCols = `id, ac_eui, ac_que_id, ep_eui, bs_eui, state, created_ns, updated_ns, result, error_code, error_message`
 
 func scanDL(s scanner) (Downlink, error) {
 	var d Downlink
 	var result string
-	err := s.Scan(&d.ID, &d.ACEui, &d.ACQueID, &d.EPEui, &d.BSEui, &d.State, &d.CreatedNs, &d.UpdatedNs, &result)
+	err := s.Scan(&d.ID, &d.ACEui, &d.ACQueID, &d.EPEui, &d.BSEui, &d.State, &d.CreatedNs, &d.UpdatedNs, &result, &d.ErrorCode, &d.Error)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, ErrNotFound
 	}
@@ -87,9 +90,18 @@ func (r *Registry) SetDownlinkState(id int64, state string, result map[string]an
 	return err
 }
 
-// DeleteDownlink removes a downlink the base station did not take.
-func (r *Registry) DeleteDownlink(id int64) error {
-	_, err := r.db.Exec(`DELETE FROM downlink WHERE id = ?`, id)
+// FailDownlink marks a queued downlink as refused, with the POSIX code and the message.
+func (r *Registry) FailDownlink(id, code int64, message string) error {
+	_, err := r.db.Exec(`UPDATE downlink SET state = 'failed', error_code = ?, error_message = ?, updated_ns = ? WHERE id = ?`, code, message, now(), id)
+	return err
+}
+
+// AddFailedDownlink stores a downlink request that was refused before it reached a base
+// station. BSEui is the requested base station, if any.
+func (r *Registry) AddFailedDownlink(d Downlink, code int64, message string) error {
+	t := now()
+	_, err := r.db.Exec(`INSERT INTO downlink (ac_eui, ac_que_id, ep_eui, bs_eui, state, created_ns, updated_ns, error_code, error_message) VALUES (?, ?, ?, ?, 'failed', ?, ?, ?, ?)`,
+		d.ACEui, d.ACQueID, d.EPEui, d.BSEui, t, t, code, message)
 	return err
 }
 

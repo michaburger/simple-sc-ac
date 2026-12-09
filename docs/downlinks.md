@@ -4,6 +4,9 @@ simple-ac sends data to class A end-points through simple-sc. A class A end-poin
 only for a short time after one of its own uplinks, the downlink window, and only when
 that uplink says so (`dlOpen`). The base station sends the downlink in such a window.
 
+Class B and C end-points get their downlinks as class A data too, in this version. Class
+Z end-points have no downlink.
+
 ## Two ways to send
 
 | Way | What happens |
@@ -13,7 +16,8 @@ that uplink says so (`dlOpen`). The base station sends the downlink in such a wi
 
 simple-sc picks the base station with the best reception of the last uplink of the
 end-point, unless you name one with `bsEui`. Without any uplink there is no base station
-to send through, and the downlink fails.
+to send through, and the downlink fails. A base station only qualifies when it holds the
+attachment of the end-point, see [at the Service Center](#at-the-service-center).
 
 ## Queue a downlink
 
@@ -22,17 +26,42 @@ curl -X POST localhost:8108/api/endpoints/02-00-00-00-00-00-00-01/downlinks \
   -d '{"data":"C0FFEE","presched":true}'
 ```
 
-The answer is the stored downlink, with its queue ID `queId` and its `state`:
+The answer is the stored downlink, with its queue ID `queId`, its `state` and `dlClass`,
+the class it is sent as (`a`):
 
 | State | Meaning |
 |---|---|
 | `held` | In the AC queue, waiting for an uplink with `dlOpen` |
 | `queued` | At the base station, waiting for a window |
 | `sent` | Sent in a window. `result` has `bsEui`, `txTime`, `packetCnt` and `dlClass` |
+| `acknowledged` | Sent, and the end-point confirmed it. `ack` says how and when |
+| `unacknowledged` | Sent, but the end-point did not confirm it: its next uplink had `dlAck` false |
 | `expired` | No window came in time, or all its packet counters lie behind |
 | `invalid` | The base station could not use it |
 | `revoked` | You took it back |
 | `failed` | The Service Center refused it, `error` says why |
+
+Answers:
+
+| Code | When |
+|---|---|
+| `201` | Taken. For a class B or C end-point the downlink has a `warning`: it goes out as class A data after the next uplink with `dlOpen` |
+| `400` | The request is not valid JSON, or a payload is larger than the limit (`dl_max_bytes`, 200 bytes by default, see [configuration](configuration.md#simple-ac)) |
+| `404` | Unknown end-point |
+| `409` | `presched` and no connected Service Center has the end-point |
+| `422` | The request does not work as it is, e.g. no payload, or a class Z end-point |
+| `502` | Stored, but the Service Center refused it: state `failed` |
+
+```json
+{
+  "queId": 7,
+  "epEui": "02-00-00-00-00-00-00-01",
+  "state": "acknowledged",
+  "dlClass": "a",
+  "result": { "result": "sent", "dlClass": "a", "packetCnt": 41, "bsEui": "02-00-00-00-00-00-0B-01" },
+  "ack": { "by": "dlAck", "packetCnt": 42, "receivedNs": 1765281600000000000 }
+}
+```
 
 Fields of the request:
 
@@ -58,10 +87,19 @@ A downlink in state `held` or `queued` can be revoked. Once it is sent, it is to
 
 ## Acknowledgements and reception reports
 
-When the end-point acknowledges a downlink in its next uplink, the base station reports
-it, and simple-ac stores the report (`dlRxAck`, BSSCI 1.1 base stations only, experimental). The same
-goes for the reception quality the end-point measured (`dlRxStat`) and its statistics
-(`dlRxStcs`):
+A class A downlink sent in the window after uplink N is confirmed by the next uplink,
+N+1: its flag `dlAck` true makes the downlink `acknowledged`, false makes it
+`unacknowledged`. Only downlinks of the current session count: after the end-point
+attaches again, its packet counter starts again and older downlinks stay `sent`.
+
+A BSSCI 1.1 base station can also report the acknowledgement as `dlRxAck`. It has the
+same effect. Whichever arrives first sets the state, `ack.by` says which one (`dlAck` or
+`dlRxAck`). An uplink with `dlAck` true and no downlink in the window before, e.g. the
+first uplink after an attach, changes nothing. Every uplink shows its flags `dlOpen`,
+`responseExp`, `dlAck` and, if the Service Center sent it, `duplicate`.
+
+simple-ac stores every report: `dlRxAck`, the reception quality the end-point measured
+(`dlRxStat`) and its statistics (`dlRxStcs`):
 
 ```sh
 curl localhost:8108/api/endpoints/02-00-00-00-00-00-00-01/dlreports
@@ -84,9 +122,40 @@ The base station asks the end-point in the next window and the answer arrives as
 
 Queue a downlink while it runs. `sim-bs` prints each downlink it sends.
 
+## At the Service Center
+
+simple-sc sends a downlink only to a base station that holds the attachment of the
+end-point: the end-point attached through it, or the base station confirmed the attachment
+simple-sc sent it. Otherwise simple-sc refuses the request with error 95 (EOPNOTSUPP)
+"No Base Station available for DL" and does not forward it. This also applies when you
+name a base station with `bsEui`, and to an end-point that is registered but not attached.
+
+simple-sc keeps every refused request. `GET /api/downlinks` on simple-sc lists it with
+state `failed`, the queue ID of the AC (`acQueId`), the POSIX code (`errorCode`) and the
+message (`error`):
+
+```json
+{
+  "queId": 4,
+  "acEui": "02-00-00-00-00-00-0C-01",
+  "acQueId": 7,
+  "epEui": "02-00-00-00-00-00-00-01",
+  "bsEui": "02-00-00-00-00-00-0B-01",
+  "state": "failed",
+  "errorCode": 95,
+  "error": "No Base Station available for DL"
+}
+```
+
+`bsEui` is the base station you named, empty when simple-sc found none.
+
 ## Limits
 
-- Class A only. Class B and C downlinks come in a later version.
+- Class A only. Class B and C end-points get class A delivery, after their next uplink
+  with `dlOpen`, and the downlink carries a `warning`. Class B and C downlinks come in a
+  later version.
+- At most `dl_max_bytes` bytes of user data, 200 by default. Base stations refuse larger
+  downlinks, so simple-ac refuses them with `400` before they reach the Service Center.
 - Results and reports for an Application Center that is not connected are not kept.
 - simple-sc does not send `ulDataTx`; an Application Center that asks gets "UL TX not
   supported".
