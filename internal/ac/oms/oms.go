@@ -346,7 +346,7 @@ func (t *Telegram) tpl(d []byte, afl *aflHeader, opt Options) error {
 		if blocks == 15 {
 			n = len(d) / 16 * 16
 		}
-		if n > len(d) {
+		if n == 0 || n > len(d) {
 			return fmt.Errorf("oms: %d encrypted blocks, but %d bytes", blocks, len(d))
 		}
 		iv := append(t.Meter.wire(), bytes.Repeat([]byte{h[0]}, 8)...)

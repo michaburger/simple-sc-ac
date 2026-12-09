@@ -228,4 +228,9 @@ func TestBrokenFrames(t *testing.T) {
 			t.Errorf("%q decoded", s)
 		}
 	}
+	// mode 5 with block count 15 ("all that follow") and less than one block
+	a, _ := ParseAddress("12345678-ELS-33-03")
+	if _, err := Decode(mustHex(t, "7A0000F005AABBCC"), Options{Key: make([]byte, 16), Address: &a}); err == nil {
+		t.Error("mode 5 without a whole block decoded")
+	}
 }
