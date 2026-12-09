@@ -3,7 +3,13 @@
 simple-sc works without a configuration file. Change a setting with an environment
 variable, or put it into a TOML file and start with `-config sc.toml` (or set
 `SSCAC_CONFIG`). Environment variables win over the file. An unknown key or variable is an
-error, so a typo does not go unnoticed.
+error, so a typo does not go unnoticed. So is a value that is not in the list of a
+setting, such as `mode`, `policy`, `unknown_base_stations` or `log_level`. The program
+then does not start and names the key, its variable and the valid values:
+
+```
+simple-sc: config: [bssci] mode (SSCAC_BSSCI_MODE) is "Strict", want strict or lenient
+```
 
 The environment variable of a setting is `SSCAC_` plus the section and the key in upper
 case: `listen` in `[bssci]` is `SSCAC_BSSCI_LISTEN`.

@@ -126,13 +126,9 @@ func serve(cfg config.SC, env *app.Env, caDir string) error {
 		if err != nil {
 			return err
 		}
-		mode := engine.Strict
-		if cfg.SCACI.Mode == "lenient" {
-			mode = engine.Lenient
-		}
 		ac, err = scaci.New(scaci.Config{
 			SCEui: env.EUI, Schemas: env.Schemas, Registry: reg, Log: log.With("iface", "scaci"), Trace: sink, TLS: tlsCfg,
-			Policy: policy, Mode: mode, ResponseTimeout: cfg.SCACI.ResponseTimeout, IdlePing: cfg.SCACI.IdlePing,
+			Policy: policy, Mode: engineMode(cfg.SCACI.Mode), ResponseTimeout: cfg.SCACI.ResponseTimeout, IdlePing: cfg.SCACI.IdlePing,
 			BufferAge: cfg.SCACI.BufferAge, BufferMax: cfg.SCACI.BufferMax, SessionRetention: cfg.SCACI.SessionRetention, Name: "simple-sc", SwVersion: buildinfo.Version,
 		})
 		if err != nil {
@@ -148,13 +144,9 @@ func serve(cfg config.SC, env *app.Env, caDir string) error {
 		if err != nil {
 			return err
 		}
-		mode := engine.Lenient
-		if cfg.BSSCI.Mode == "strict" {
-			mode = engine.Strict
-		}
 		bs, err = bssci.New(bssci.Config{
 			SCEui: env.EUI, Schemas: env.Schemas, Registry: reg, Log: log.With("iface", "bssci"), Trace: sink, TLS: tlsCfg,
-			Policy: policy, Mode: mode, Unknown: cfg.BSSCI.UnknownBaseStations, ResponseTimeout: cfg.BSSCI.ResponseTimeout,
+			Policy: policy, Mode: engineMode(cfg.BSSCI.Mode), Unknown: cfg.BSSCI.UnknownBaseStations, ResponseTimeout: cfg.BSSCI.ResponseTimeout,
 			IdlePing: cfg.BSSCI.IdlePing, SessionRetention: cfg.BSSCI.SessionRetention, StatusInterval: cfg.BSSCI.StatusInterval, DedupWindow: cfg.BSSCI.DedupWindow,
 			Name: "simple-sc", SwVersion: buildinfo.Version, Events: events(ac),
 		})
@@ -304,6 +296,14 @@ func acCommand(args []string) error {
 	}
 	fmt.Println("On the Application Center: simple-ac sc add <bundle>")
 	return nil
+}
+
+// engineMode maps the mode setting, which config.Load checked, to the engine mode.
+func engineMode(s string) engine.Mode {
+	if s == "lenient" {
+		return engine.Lenient
+	}
+	return engine.Strict
 }
 
 func loadConfig(path string) (config.SC, error) {
