@@ -190,10 +190,9 @@ func reception(bs string, msg map[string]any) registry.Reception {
 //
 // A det of an end-point that is already detached is answered with detRsp again, without
 // any change, so that an end-point that missed the Detach Accept and repeats its Detach
-// Request can finish. ETSI TS 103 357-2 V2.1.1, 4.5.2.2.5: "A detach request from an
-// end-point shall be answered with a detach accept control segment by the base station",
-// with no exception for an end-point the network already detached. The standard does not
-// say whether the end-point repeats a detach request (4.5.3.2 neither).
+// Request can finish. ETSI TS 103 357-2 V2.1.1, 4.5.2.2.5, makes no exception for an
+// end-point the network already detached. It does not say whether the end-point repeats
+// a detach request (4.5.3.2 neither).
 //
 // How the SC computes the signature for the end-point in the response is not described in
 // the specification, so it sends zeros and logs it.

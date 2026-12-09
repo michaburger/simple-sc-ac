@@ -2,9 +2,9 @@
 //
 // A schema file describes one version of one interface: its operations, who may start
 // them, and the fields of the three messages of each operation (<cmd>, <cmd>Rsp,
-// <cmd>Cmp), plus the error messages. The schema files of the mioty interfaces are not
-// part of this repository, the programs load them from a directory at run time.
-// testdata/schemas holds synthetic files for the tests.
+// <cmd>Cmp), plus the error messages. The files of the mioty interfaces are in the
+// schemas folder of the repository and built into the programs. testdata/schemas holds
+// synthetic files for the tests.
 package schema
 
 import (
@@ -107,9 +107,6 @@ const (
 func (p Part) String() string {
 	return [...]string{"init", "response", "complete", "error", "errorAck"}[p]
 }
-
-// Source is the file the schema was loaded from.
-func (s *Schema) Source() string { return s.source }
 
 // Key is "interface-version", e.g. "demo-1.0.0".
 func (s *Schema) Key() string { return s.Interface + "-" + s.Version }

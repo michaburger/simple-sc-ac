@@ -42,7 +42,7 @@ type Listener struct {
 // BSSCIOptions are the base station settings of simple-sc.
 type BSSCIOptions struct {
 	Listener
-	// UnknownBaseStations: reject, pending (default) or accept, see the trust model.
+	// UnknownBaseStations: reject, pending (default) or accept, see docs/base-stations.md.
 	UnknownBaseStations string        `toml:"unknown_base_stations"`
 	DedupWindow         time.Duration `toml:"dedup_window"`
 	StatusInterval      time.Duration `toml:"status_interval"`

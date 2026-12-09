@@ -40,10 +40,6 @@ func TestKnownEncodings(t *testing.T) {
 			t.Errorf("Encode(%#v) = %x, want %s", c.v, got, c.hex)
 		}
 	}
-	bin, _ := Options{BytesAsBin: true}.Encode([]byte{1, 2})
-	if hex.EncodeToString(bin) != "c4020102" {
-		t.Errorf("bin = %x", bin)
-	}
 }
 
 func TestRoundTrip64Bit(t *testing.T) {

@@ -229,7 +229,7 @@ func isCode(err error, code int64) bool {
 	return errors.As(err, &oe) && oe.Code == code
 }
 
-// Connect checks of the trust model and unknown base station modes.
+// Connect checks and unknown base station modes.
 func TestConnectChecks(t *testing.T) {
 	l := newLab(t, version.Follow, "reject")
 	if _, err := l.dial(0x02000000000000C1, "1.1.0"); !isCode(err, engine.EPERM) {

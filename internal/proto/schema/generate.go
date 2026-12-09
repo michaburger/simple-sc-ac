@@ -1,8 +1,8 @@
 package schema
 
 // Example returns a message part with a valid value for every field, optional and
-// conditional fields included, without command and opId. It is used by tests and by the
-// simulators to produce messages straight from a schema file.
+// conditional fields included, without command and opId. Tests use it to produce
+// messages straight from a schema file.
 func (s *Schema) Example(op *Operation, part Part) map[string]any {
 	return s.exampleObject(s.MessageFields(op, part), 0)
 }

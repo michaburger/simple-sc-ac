@@ -259,7 +259,7 @@ func logDisconnected(log *slog.Logger, err error) {
 	log.Info("Application Center disconnected", "err", err)
 }
 
-// checkConnect applies check 2 of the trust model: the certificate is bound to the AC
+// checkConnect decides whether a connect is accepted: the certificate is bound to the AC
 // registry entry of the EUI in con, the entry is enabled, no other session uses the EUI.
 func (s *Server) checkConnect(sess *session, con map[string]any, fingerprint string, verr error) *engine.OpError {
 	if verr != nil {

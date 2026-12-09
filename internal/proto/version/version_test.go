@@ -119,14 +119,6 @@ func TestOpener(t *testing.T) {
 	if v, _ := o.Request(); v != v110 {
 		t.Fatalf("first request %v", v)
 	}
-	// SC answers 1.0 in conRsp: session on 1.0
-	if v, err := o.Answer(v100); err != nil || v != v100 {
-		t.Fatalf("answer 1.0: %v %v", v, err)
-	}
-	// SC answers 2.0: refuse
-	if _, err := o.Answer(v200); err == nil {
-		t.Fatal("2.0 accepted")
-	}
 	// SC refuses 1.1: next request 1.0, then nothing
 	o.Refused()
 	if v, ok := o.Request(); !ok || v != v100 {

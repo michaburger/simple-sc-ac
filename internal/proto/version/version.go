@@ -209,14 +209,3 @@ func (o *Opener) Request() (Version, bool) {
 // Refused is called after the peer answered EPROTONOSUPPORT: the next connect requests the
 // next lower version.
 func (o *Opener) Refused() { o.next++ }
-
-// Answer checks the version in the connect response. It returns the session version, or
-// ErrNotSupported if this side has to refuse it with EPROTONOSUPPORT.
-func (o *Opener) Answer(answered Version) (Version, error) {
-	for _, v := range o.supported {
-		if v.Compatible(answered) {
-			return v, nil
-		}
-	}
-	return Version{}, ErrNotSupported{answered}
-}

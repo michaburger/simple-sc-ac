@@ -318,7 +318,7 @@ func caCommand(args []string) error {
 	fs := flag.NewFlagSet("ca issue", flag.ContinueOnError)
 	cfgPath := fs.String("config", os.Getenv("SSCAC_CONFIG"), "configuration file (TOML), optional")
 	name := fs.String("name", "", "certificate name, e.g. bs-1 or ac-lab")
-	eui := fs.String("eui", "", "EUI-64 of the peer, e.g. 70-B3-D5-9C-D0-00-09-BB")
+	eui := fs.String("eui", "", "EUI-64 of the peer, e.g. 70-B3-D5-00-00-00-00-01")
 	server := fs.Bool("server", false, "server certificate instead of client certificate")
 	hosts := fs.String("host", "", "comma separated host names or addresses (server certificates)")
 	out := fs.String("out", "", "output directory, default <data_dir>/ca/issued")

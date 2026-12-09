@@ -373,7 +373,8 @@ func (sess *Session) isReady() bool {
 	}
 }
 
-// checkConnect applies checks 2 of the trust model to a connect.
+// checkConnect decides whether a connect is accepted: version, certificate bound to the
+// EUI, state of the base station, one session per EUI.
 func (s *Server) checkConnect(sess *Session, con map[string]any, fingerprint string, verr error) *engine.OpError {
 	if verr != nil {
 		sess.log.Warn("connect refused: version", "err", verr)
