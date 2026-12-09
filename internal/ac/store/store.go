@@ -188,6 +188,7 @@ func (s *Store) DeleteEndPoint(eui string) error {
 	}
 	_, _ = s.db.Exec(`DELETE FROM registration WHERE ep_eui = ?`, eui)
 	_, _ = s.db.Exec(`DELETE FROM ep_state WHERE ep_eui = ?`, eui)
+	_, _ = s.db.Exec(`DELETE FROM ep_decoder WHERE ep_eui = ?`, eui)
 	return nil
 }
 

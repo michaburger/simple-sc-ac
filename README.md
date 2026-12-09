@@ -27,7 +27,8 @@ End-point ~~radio~~> Base station ──BSSCI──> simple-sc ──SCACI──
   connect, and an end-point belongs to the Application Center that registered it.
 - simple-ac imports End-Point Passport files: signed records, keys encrypted for the
   Application Center, a report for every refused end-point.
-- simple-ac decodes payloads with blueprints, given the blueprint engine.
+- simple-ac decodes payloads with blueprints, given the blueprint engine, and wireless
+  M-Bus / OMS meter telegrams, also encrypted ones.
 - Class A downlinks from simple-ac through simple-sc to the end-point, with results,
   revoke, acknowledgements and reception reports.
 - An optional MQTT output in the form of the earlier Fraunhofer Application Center, for
@@ -70,6 +71,7 @@ takes you from here to a first uplink in a few minutes, with a simulated base st
 | [Connecting an Application Center](docs/application-center.md) | Onboarding simple-ac, adding end-points, receiving uplinks |
 | [End-Point Passports](docs/passports.md) | Importing the end-points a manufacturer delivers |
 | [Blueprints](docs/blueprints.md) | Decoding payloads into named values |
+| [Wireless M-Bus and OMS](docs/oms.md) | Decoding meter telegrams, with the key of the meter |
 | [Downlinks](docs/downlinks.md) | Sending data to an end-point, results and reports |
 | [Legacy MQTT output](docs/legacy-mqtt.md) | Using simple-ac with integrations written for the evaluation kit |
 | [Configuration](docs/configuration.md) | Every setting, as file entry and as environment variable |
@@ -94,7 +96,9 @@ about mioty.
 
 ## Licence
 
-Apache License 2.0, see [LICENSE](LICENSE).
+Apache License 2.0, see [LICENSE](LICENSE). The OMS decoder follows
+[m-bus-parser](https://github.com/maebli/m-bus-parser) (MIT License), its notice is in
+[internal/ac/oms/oms.go](internal/ac/oms/oms.go).
 
 ## Questions and bugs
 

@@ -50,10 +50,14 @@ func (n *Node) AddBlueprint(bp []byte, source string) (BlueprintResult, error) {
 	return res, n.cfg.Store.PutBlueprint(store.Blueprint{TypeEUI: eui, JSON: string(bp), Source: source})
 }
 
-// decode decodes a stored uplink with the blueprint of its end-point and stores the
-// values. Without an engine or without a blueprint nothing is decoded. It returns the
-// blueprint, if the end-point has one, and the decoded payload, if decoding worked.
+// decode decodes a stored uplink and stores the values: with the decoder of the
+// end-point (oms), else with its blueprint. Without an engine or without a blueprint
+// nothing is decoded. It returns the blueprint, if one was used, and the decoded payload,
+// if decoding worked.
 func (n *Node) decode(id int64, ep store.EndPoint, format int64, data []byte) (*store.Blueprint, *blueprint.Decoded) {
+	if d, err := n.cfg.Store.Decoder(ep.EUI); err == nil {
+		return nil, n.decodeOMS(id, ep, d, data)
+	}
 	if ep.Blueprint == "" {
 		return nil, nil
 	}

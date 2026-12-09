@@ -133,9 +133,13 @@ payload as hex. `receptions` has one entry per base station that received it.
 | `DELETE /api/blueprints/{typeEui}` | Remove a blueprint |
 | `POST /api/blueprints/{typeEui}/decode` | Decode a payload, body `{"format":0,"payload":"0A 1B"}` |
 | `PUT /api/endpoints/{eui}/blueprint` | Set the blueprint of an end-point, body `{"blueprint":"<typeEui>"}` |
+| `PUT /api/endpoints/{eui}/decoder` | Set the [OMS decoder](oms.md) of an end-point, body `{"decoder":"oms","omsKey":"<key>"}` |
+| `POST /api/oms/decode` | Decode a wireless M-Bus / OMS telegram, body `{"payload":"<hex>","omsKey":"<key>"}` |
 
 The body of `POST /api/endpoints` has the same fields as on simple-sc, plus an optional
-`name` and `blueprint`, the `typeEui` of a stored blueprint. An end-point shows where it is registered:
+`name` and `blueprint`, the `typeEui` of a stored blueprint, and `decoder`, `omsKey`
+and `omsAddress` for the [OMS decoder](oms.md). The OMS key is never returned, the
+end-point shows `"omsKeySet": true`. An end-point shows where it is registered:
 
 ```json
 {

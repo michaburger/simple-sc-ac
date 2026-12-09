@@ -61,3 +61,6 @@ with the calibration values of the passport.
 Every uplink of the end-point is then decoded with the format number the uplink carries.
 `GET /api/uplinks` shows the `values`, or a `decodeError` if the payload does not fit the
 blueprint.
+
+For wireless M-Bus and OMS meter telegrams, use the [OMS decoder](oms.md) instead of a
+blueprint.
