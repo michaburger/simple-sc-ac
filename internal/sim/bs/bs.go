@@ -9,7 +9,6 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"errors"
-	"fmt"
 	"net"
 	"sync"
 	"time"
@@ -66,7 +65,6 @@ type BS struct {
 
 	mu      sync.Mutex
 	known   map[string]Propagated
-	polls   int
 	queue   map[string][]*Downlink // queued downlinks by end-point
 	sent    []Downlink
 	rxQuery map[string]bool // end-points with a pending dlRxStatQry
@@ -98,7 +96,7 @@ func Dial(ctx context.Context, addr string, cfg Config) (*BS, error) {
 	if sch == nil { // other major version: frame and connect with the highest schema we have
 		vs := cfg.Schemas.Versions("bssci")
 		if len(vs) == 0 {
-			return nil, fmt.Errorf("sim-bs: no BSSCI schema loaded")
+			return nil, errors.New("sim-bs: no BSSCI schema loaded")
 		}
 		sch, _ = cfg.Schemas.Get("bssci", vs[len(vs)-1])
 	}
@@ -231,9 +229,6 @@ func (b *BS) handle(_ context.Context, op *schema.Operation, msg map[string]any)
 		b.mu.Unlock()
 		return map[string]any{}, nil
 	case "status":
-		b.mu.Lock()
-		b.polls++
-		b.mu.Unlock()
 		return b.sch.Fit(op, schema.Response, map[string]any{
 			"code": uint64(0), "message": "ok", "time": uint64(time.Now().UnixNano()), "dutyCycle": 0.0, "uptime": uint64(1),
 		}), nil
@@ -247,13 +242,6 @@ func (b *BS) Known(ep string) (Propagated, bool) {
 	defer b.mu.Unlock()
 	p, ok := b.known[ep]
 	return p, ok
-}
-
-// StatusPolls counts the status operations of the SC.
-func (b *BS) StatusPolls() int {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.polls
 }
 
 // EndPoint is a simulated end-point.

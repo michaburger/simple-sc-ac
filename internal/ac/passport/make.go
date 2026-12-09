@@ -63,15 +63,6 @@ func ParseEncryptionKey(kid, alg, material string) (EncryptionKey, error) {
 	return k, nil
 }
 
-// Encryption returns the manufacturer's view of an AC key.
-func (k DecryptionKey) Encryption() EncryptionKey {
-	e := EncryptionKey{KID: k.KID, Alg: k.Alg, AES: k.AES}
-	if k.RSA != nil {
-		e.RSA = &k.RSA.PublicKey
-	}
-	return e
-}
-
 // EncryptKeys returns encKeys for the key object {"nwkKey", "appKey"}: a JWE compact
 // serialization with A256GCM and the key's kid in the protected header. appKey may be
 // empty.
@@ -81,11 +72,6 @@ func EncryptKeys(k EncryptionKey, nwkKey, appKey string) (string, error) {
 		obj["appKey"] = appKey
 	}
 	plain, _ := json.Marshal(obj)
-	return EncryptRaw(k, plain)
-}
-
-// EncryptRaw encrypts any content as encKeys, for test files with broken key objects.
-func EncryptRaw(k EncryptionKey, plain []byte) (string, error) {
 	var rcpt jose.Recipient
 	switch {
 	case k.Alg == AlgRSA && k.RSA != nil:

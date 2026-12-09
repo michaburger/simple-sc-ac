@@ -126,7 +126,7 @@ type session struct {
 	backlog   bool
 	swept     bool // the buffer was read once, after the connect
 
-	acUuid, scUuid []byte
+	acUUID, scUUID []byte
 	resume         *psession.State // the previous session, when this one resumes it
 	ended          bool            // the AC disconnected without snRetain
 }
@@ -210,12 +210,12 @@ func (s *Server) handle(ctx context.Context, conn net.Conn) {
 	sess := &session{srv: s, ACEui: acEui, Version: sch.Version, sch: sch, ready: make(chan struct{}),
 		queue: make(chan func(), s.cfg.DeliveryQueue), log: log.With("version", sch.Version)}
 	conErr := s.checkConnect(sess, con, fingerprint, perr)
-	sess.acUuid, _ = schema.AsBytes(con["snAcUuid"])
-	sess.scUuid = psession.NewUUID()
+	sess.acUUID, _ = schema.AsBytes(con["snAcUuid"])
+	sess.scUUID = psession.NewUUID()
 	if conErr == nil {
-		if st, ok := s.retained.Take(acEui, psession.Request{PeerUUID: sess.acUuid, Version: sess.Version,
+		if st, ok := s.retained.Take(acEui, psession.Request{PeerUUID: sess.acUUID, Version: sess.Version,
 			PeerOpID: optInt(con["snAcOpId"]), KnownOwnOpID: optInt(con["snScOpId"])}); ok {
-			sess.resume, sess.scUuid = &st, st.OwnUUID
+			sess.resume, sess.scUUID = &st, st.OwnUUID
 		}
 	}
 	eng, err := engine.New(engine.Config{
@@ -311,7 +311,7 @@ func (s *Server) retain(sess *session) {
 	default:
 		return
 	}
-	if sess.ended || len(sess.acUuid) == 0 {
+	if sess.ended || len(sess.acUUID) == 0 {
 		s.retained.Forget(sess.ACEui)
 		return
 	}
@@ -319,7 +319,7 @@ func (s *Server) retain(sess *session) {
 	if r := sess.resume; r != nil && r.PeerSeen && (!seen || last < r.LastPeer) {
 		last, seen = r.LastPeer, true // nothing new from the AC since the resume
 	}
-	s.retained.Keep(sess.ACEui, psession.State{OwnUUID: sess.scUuid, PeerUUID: sess.acUuid, Version: sess.Version,
+	s.retained.Keep(sess.ACEui, psession.State{OwnUUID: sess.scUUID, PeerUUID: sess.acUUID, Version: sess.Version,
 		NextOwn: next, LastPeer: last, PeerSeen: seen})
 }
 
@@ -361,7 +361,7 @@ func (sess *session) handle(op *schema.Operation, msg map[string]any, conErr *en
 			return nil, conErr
 		}
 		return sess.sch.Fit(op, schema.Response, map[string]any{
-			"version": sess.Version, "scEui": uint64(s.cfg.SCEui), "snResume": sess.resume != nil, "snScUuid": sess.scUuid,
+			"version": sess.Version, "scEui": uint64(s.cfg.SCEui), "snResume": sess.resume != nil, "snScUuid": sess.scUUID,
 			"name": s.cfg.Name, "vendor": "simple-sc-ac", "model": "simple-sc", "swVersion": s.cfg.SwVersion,
 		}), nil
 	}
@@ -481,7 +481,9 @@ func (sess *session) onRegister(msg map[string]any) (map[string]any, *engine.OpE
 	s := sess.srv
 	u, _ := schema.AsUint64(msg["epEui"])
 	eui := idt.EUI64(u).String()
-	if old, err := s.cfg.Registry.EndPoint(eui); err == nil && old.OwnerAC != "" && old.OwnerAC != sess.ACEui {
+	old, err := s.cfg.Registry.EndPoint(eui)
+	known := err == nil
+	if known && old.OwnerAC != "" && old.OwnerAC != sess.ACEui {
 		sess.log.Warn("registration refused: end-point belongs to another Application Center", "epEui", eui)
 		return nil, engine.Errorf(engine.EPERM, "End Point registered by another Application Center")
 	}
@@ -498,7 +500,7 @@ func (sess *session) onRegister(msg map[string]any) (map[string]any, *engine.OpE
 		v := idt.ShortAddr(sh)
 		e.ShAddr = &v
 	}
-	if old, err := s.cfg.Registry.EndPoint(eui); err == nil && sameRegistration(old, e) {
+	if known && sameRegistration(old, e) {
 		// e.g. after a reconnect of the AC: the attachment and the counters stay
 		sess.log.Debug("end-point registration unchanged", "epEui", eui)
 		return map[string]any{}, nil

@@ -170,13 +170,13 @@ func (r *Registry) UsageOf(acEui string, days int) ([]Usage, error) {
 	if err != nil {
 		return nil, err
 	}
+	defer rows.Close()
 	byDay := map[string]*Usage{}
 	var order []string
 	for rows.Next() {
 		var day, name string
 		var v int64
 		if err := rows.Scan(&day, &name, &v); err != nil {
-			rows.Close()
 			return nil, err
 		}
 		u, ok := byDay[day]
@@ -190,11 +190,16 @@ func (r *Registry) UsageOf(acEui string, days int) ([]Usage, error) {
 		}
 		u.Counters[name] = v
 	}
-	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close() // the database has one connection, free it for the next query
 	out := make([]Usage, 0, len(order))
 	for _, d := range order {
 		u := byDay[d]
-		_ = r.db.QueryRow(`SELECT COUNT(*) FROM ep_active WHERE ac_eui = ? AND day = ?`, acEui, d).Scan(&u.Active)
+		if err := r.db.QueryRow(`SELECT COUNT(*) FROM ep_active WHERE ac_eui = ? AND day = ?`, acEui, d).Scan(&u.Active); err != nil {
+			return nil, err
+		}
 		out = append(out, *u)
 	}
 	return out, nil

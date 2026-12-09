@@ -150,7 +150,7 @@ func dataSize(coding byte, d []byte) (int, int) {
 // value decodes the data field and applies the scale of the VIF.
 func value(coding byte, lvar int, raw []byte, vi vib) (any, error) {
 	if vi.date {
-		return dateValue(coding, raw)
+		return dateValue(raw)
 	}
 	switch coding {
 	case 0x0, 0x8:
@@ -248,7 +248,7 @@ func reversedText(b []byte) string {
 
 // dateValue decodes the date types G (2 bytes), F (4 bytes), J (3 bytes, time only) and
 // I (6 bytes) of EN 13757-3 annex A.
-func dateValue(coding byte, b []byte) (any, error) {
+func dateValue(b []byte) (any, error) {
 	year := func(dayByte, monthByte byte) int { return 2000 + (int(dayByte>>5) | int(monthByte&0xF0)>>1) }
 	switch len(b) {
 	case 2: // G

@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -81,7 +82,7 @@ func (n *Node) DecryptionKeys() []passport.DecryptionKey {
 // end-point and is stored. The error is only for failures of the AC itself.
 func (n *Node) ImportPassport(ctx context.Context, name string, data []byte) (ImportReport, error) {
 	if n.cfg.Passports == nil {
-		return ImportReport{}, fmt.Errorf("no passport schema loaded")
+		return ImportReport{}, errors.New("no passport schema loaded")
 	}
 	n.importMu.Lock()
 	defer n.importMu.Unlock()

@@ -8,7 +8,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -191,7 +190,7 @@ type Session struct {
 	pendingDet               map[int64]pendingDetach // detach opId -> data, committed on detCmp
 	log                      *slog.Logger
 
-	bsUuid, scUuid []byte
+	bsUUID, scUUID []byte
 	resume         *session.State // the previous session, when this one resumes it
 	ended          bool           // the base station disconnected without snRetain
 
@@ -276,12 +275,12 @@ func (s *Server) handle(ctx context.Context, raw net.Conn) {
 	// The decision about the connect is taken before the engine starts, the handler only
 	// answers it.
 	conErr := s.checkConnect(sess, con, fingerprint, perr)
-	sess.bsUuid, _ = schema.AsBytes(con["snBsUuid"])
-	sess.scUuid = session.NewUUID()
+	sess.bsUUID, _ = schema.AsBytes(con["snBsUuid"])
+	sess.scUUID = session.NewUUID()
 	if conErr == nil {
-		if st, ok := s.retained.Take(bsEui, session.Request{PeerUUID: sess.bsUuid, Version: sess.Version,
+		if st, ok := s.retained.Take(bsEui, session.Request{PeerUUID: sess.bsUUID, Version: sess.Version,
 			PeerOpID: optInt(con["snBsOpId"]), KnownOwnOpID: optInt(con["snScOpId"])}); ok {
-			sess.resume, sess.scUuid = &st, st.OwnUUID
+			sess.resume, sess.scUUID = &st, st.OwnUUID
 		}
 		sess.Bidi, _ = con["bidi"].(bool)
 		sess.Vendor, _ = con["vendor"].(string)
@@ -448,7 +447,7 @@ func (s *Server) retain(sess *Session) {
 	default:
 		return
 	}
-	if sess.ended || len(sess.bsUuid) == 0 {
+	if sess.ended || len(sess.bsUUID) == 0 {
 		s.retained.Forget(sess.BSEui)
 		return
 	}
@@ -456,7 +455,7 @@ func (s *Server) retain(sess *Session) {
 	if r := sess.resume; r != nil && r.PeerSeen && (!seen || last < r.LastPeer) {
 		last, seen = r.LastPeer, true // nothing new from the base station since the resume
 	}
-	s.retained.Keep(sess.BSEui, session.State{OwnUUID: sess.scUuid, PeerUUID: sess.bsUuid, Version: sess.Version,
+	s.retained.Keep(sess.BSEui, session.State{OwnUUID: sess.scUUID, PeerUUID: sess.bsUUID, Version: sess.Version,
 		NextOwn: next, LastPeer: last, PeerSeen: seen})
 }
 
@@ -484,7 +483,7 @@ func (sess *Session) handle(ctx context.Context, op *schema.Operation, msg map[s
 			return nil, conErr
 		}
 		return sess.sch.Fit(op, schema.Response, map[string]any{
-			"version": sess.Version, "scEui": uint64(sess.srv.cfg.SCEui), "snResume": sess.resume != nil, "snScUuid": sess.scUuid,
+			"version": sess.Version, "scEui": uint64(sess.srv.cfg.SCEui), "snResume": sess.resume != nil, "snScUuid": sess.scUUID,
 			"name": sess.srv.cfg.Name, "vendor": "simple-sc-ac", "model": "simple-sc", "swVersion": sess.srv.cfg.SwVersion,
 		}), nil
 	}
@@ -602,7 +601,7 @@ func (s *Server) Enable(ctx context.Context, bsEui string) {
 	}
 }
 
-// Close ends the session of a base station, e.g. after it was disabled.
+// CloseSession ends the session of a base station, e.g. after it was disabled.
 func (s *Server) CloseSession(bsEui string) {
 	s.mu.Lock()
 	sess := s.sessions[bsEui]
@@ -610,13 +609,4 @@ func (s *Server) CloseSession(bsEui string) {
 	if sess != nil {
 		sess.eng.Close()
 	}
-}
-
-// ClientCAPool reads a CA file for the TLS configuration.
-func ClientCAPool(pem []byte) (*x509.CertPool, error) {
-	p := x509.NewCertPool()
-	if !p.AppendCertsFromPEM(pem) {
-		return nil, fmt.Errorf("bssci: no certificate in CA file")
-	}
-	return p, nil
 }

@@ -202,6 +202,10 @@ func (a *API) putEP(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) deleteEP(w http.ResponseWriter, r *http.Request) {
 	eui := r.PathValue("eui")
+	if _, err := a.Reg.EndPoint(eui); err != nil {
+		failStore(w, err)
+		return
+	}
 	if a.BSSCI != nil {
 		a.BSSCI.RevokeEndPoint(eui)
 	}
@@ -237,7 +241,7 @@ func (a *API) downlinks(w http.ResponseWriter, r *http.Request) {
 func (a *API) dlRxStatus(w http.ResponseWriter, r *http.Request) {
 	eui := r.PathValue("eui")
 	if _, err := a.Reg.EndPoint(eui); err != nil {
-		fail(w, 404, err)
+		failStore(w, err)
 		return
 	}
 	if a.BSSCI == nil {

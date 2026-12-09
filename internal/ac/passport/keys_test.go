@@ -184,7 +184,7 @@ func TestMakeHelpers(t *testing.T) {
 	}
 	f, _ := File("1.0", []string{jws})
 	d := reader(t).ReadFile(f, trustWith(t, "acme", pemPublic(t, &key.PublicKey)), withKeys(Options{Now: func() time.Time { return iat0 }}))
-	if len(d.Accepted()) != 1 || d.Accepted()[0].Keys.NwkKey == "" {
+	if len(accepted(d)) != 1 || accepted(d)[0].Keys.NwkKey == "" {
 		t.Fatalf("%v %v", d.Findings, d.Records)
 	}
 	if _, err := Sign(nil, newKey(t, elliptic.P384()), iat0); err == nil {

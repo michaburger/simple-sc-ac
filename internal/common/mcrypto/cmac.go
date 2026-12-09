@@ -51,19 +51,6 @@ func CMAC(key, msg []byte) ([]byte, error) {
 	return x, nil
 }
 
-// VerifyCMAC reports whether tag equals the leading len(tag) bytes of the CMAC of msg,
-// in constant time. An empty tag never verifies.
-func VerifyCMAC(key, msg, tag []byte) (bool, error) {
-	if len(tag) == 0 || len(tag) > blockSize {
-		return false, nil
-	}
-	full, err := CMAC(key, msg)
-	if err != nil {
-		return false, err
-	}
-	return subtle.ConstantTimeCompare(full[:len(tag)], tag) == 1, nil
-}
-
 // subkeys derives K1 and K2 (RFC 4493, section 2.3).
 func subkeys(c cipher.Block) (k1, k2 []byte) {
 	l := make([]byte, blockSize)

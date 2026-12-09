@@ -458,8 +458,9 @@ func (s *Server) PropagateEndPoint(eui string) {
 	}
 }
 
-// RevokeEndPoint detaches an end-point at all base stations.
-func (s *Server) RevokeEndPoint(eui string) { s.propagateDetach(eui, "") }
+// RevokeEndPoint detaches an end-point at all base stations. It does not wait for them,
+// so that a base station that does not answer delays neither REST nor SCACI.
+func (s *Server) RevokeEndPoint(eui string) { go s.propagateDetach(eui, "") }
 
 func (s *Server) pollStatus(ctx context.Context, sess *Session) {
 	t := time.NewTicker(s.cfg.StatusInterval)

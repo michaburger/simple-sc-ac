@@ -21,8 +21,8 @@ func dlState(t *testing.T, a *ac, id int64) acstore.Downlink {
 	return d
 }
 
-// M4: class A downlink through simple-ac, simple-sc and a simulated base station, on
-// BSSCI 1.1 and 1.0.
+// TestDownlinkClassA sends a class A downlink through simple-ac, simple-sc and a simulated
+// base station, on BSSCI 1.1 and 1.0.
 func TestDownlinkClassA(t *testing.T) {
 	for i, ver := range []string{"1.1.0", "1.0.0"} {
 		t.Run(ver, func(t *testing.T) {
@@ -42,7 +42,7 @@ func TestDownlinkClassA(t *testing.T) {
 			if err != nil || d.State != "failed" || d.Error == "" {
 				t.Fatalf("downlink without a base station: %+v %v", d, err)
 			}
-			// the SC keeps the refused request (E44)
+			// the SC keeps the refused request, so it shows in its downlink list
 			if sl, _ := s.reg.Downlinks(eui, 10); len(sl) != 1 || sl[0].State != "failed" || sl[0].ErrorCode != 95 || sl[0].ACQueID != d.ID || sl[0].Error == "" {
 				t.Fatalf("refused downlink at the SC %+v", sl)
 			}
@@ -187,6 +187,11 @@ func TestDownlinkClassA(t *testing.T) {
 			up()
 			waitFor(t, "downlink before the attach sent", func() bool { return dlState(t, a, d7.ID).State == "sent" })
 			window, _ := dlState(t, a, d7.ID).Result["packetCnt"].(float64)
+			// the downlink can be sent before the uplink of its window reaches the AC
+			waitFor(t, "uplink before the attach at the AC", func() bool {
+				st, _ := a.store.StateOf(eui)
+				return st.LastPacketCnt == int64(window)
+			})
 			ep.DlOpen = false
 			if _, err := b.Attach(ctx, ep, 9, -80); err != nil {
 				t.Fatal(err)

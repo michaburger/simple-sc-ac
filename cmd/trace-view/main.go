@@ -49,7 +49,7 @@ func main() {
 	for {
 		line, err := r.ReadString('\n')
 		if len(line) > 0 {
-			print(line, *conn, *cmd, *full)
+			printRecord(line, *conn, *cmd, *full)
 		}
 		if err == io.EOF {
 			if !*follow {
@@ -65,7 +65,7 @@ func main() {
 	}
 }
 
-func print(line, conn, cmd string, full bool) {
+func printRecord(line, conn, cmd string, full bool) {
 	var rec record
 	dec := json.NewDecoder(strings.NewReader(line))
 	dec.UseNumber() // keep 64 bit values exact

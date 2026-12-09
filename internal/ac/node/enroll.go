@@ -42,7 +42,7 @@ func Import(dataDir, file string, acEui idt.EUI64) (onboard.Bundle, error) {
 	key := []byte(b.Key)
 	if len(key) == 0 {
 		if key, err = os.ReadFile(keyFile); err != nil {
-			return b, fmt.Errorf("no key in the bundle and none from 'simple-ac sc request %s': %w", b.Name, err)
+			return b, fmt.Errorf("no key in the bundle and none from 'simple-ac sc request -name %s': %w", b.Name, err)
 		}
 	}
 	if _, err := b.ClientCertificate(key); err != nil {

@@ -20,7 +20,7 @@ import (
 // EnvPrefix of all environment variables.
 const EnvPrefix = "SSCAC"
 
-// Common settings of both programs.
+// Common settings of every program.
 type Common struct {
 	DataDir   string `toml:"data_dir"`   // all state, default /data in containers, ./data otherwise
 	SchemaDir string `toml:"schema_dir"` // interface schema files, default <data_dir>/schemas

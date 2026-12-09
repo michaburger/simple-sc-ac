@@ -15,7 +15,7 @@ Connecting takes three steps, one of them on the Service Center.
 ```
 
 ```
-Application Center EUI  02-8F-D3-66-21-EF-F2-B6
+Application Center EUI  02-AB-CD-EF-01-23-45-67
 certificate request     data/sc/lab/client.csr
 ```
 
@@ -26,12 +26,12 @@ EUI and `client.csr` to whoever runs the Service Center.
 ## 2. On the Service Center: add the Application Center
 
 ```sh
-./bin/simple-sc ac add -eui 02-8F-D3-66-21-EF-F2-B6 -csr client.csr \
+./bin/simple-sc ac add -eui 02-AB-CD-EF-01-23-45-67 -csr client.csr \
   -address sc.example.org:17107 -sc-name lab -name "my application" -out bundle.json
 ```
 
 ```
-Application Center 02-8F-D3-66-21-EF-F2-B6 registered.
+Application Center 02-AB-CD-EF-01-23-45-67 registered.
 bundle bundle.json
 ```
 
@@ -141,15 +141,15 @@ order as soon as the Application Center catches up.
 When only the connection was lost, simple-ac resumes the session. The field `resumed` in
 `GET /api/servicecenters` shows it. This also works after simple-sc restarts normally:
 simple-sc stores the session and the uplinks that were still on their way. After
-`simple-ac` stops, the next session is a new one. Either way simple-ac registers its end-points again, and simple-sc keeps their
-attachment when nothing changed.
+`simple-ac` stops, the next session is a new one. Either way simple-ac registers its
+end-points again, and simple-sc keeps their attachment when nothing changed.
 
 ## Lock an Application Center out
 
 On the Service Center:
 
 ```sh
-curl -X POST localhost:8107/api/applicationcenters/02-8F-D3-66-21-EF-F2-B6/disable
+curl -X POST localhost:8107/api/applicationcenters/02-AB-CD-EF-01-23-45-67/disable
 ```
 
 Its connection is closed and refused from then on, its end-points stay registered. Enable
@@ -158,7 +158,7 @@ it again with `/enable`.
 To remove it for good, remove its end-points first, then:
 
 ```sh
-curl -X DELETE localhost:8107/api/applicationcenters/02-8F-D3-66-21-EF-F2-B6
+curl -X DELETE localhost:8107/api/applicationcenters/02-AB-CD-EF-01-23-45-67
 ```
 
 ## Several Service Centers

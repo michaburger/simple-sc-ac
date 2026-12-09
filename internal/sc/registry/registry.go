@@ -1,5 +1,6 @@
-// Package registry is the state of the Service Center: base stations, end-points,
-// receptions and deduplicated uplinks, in one SQLite file.
+// Package registry is the state of the Service Center in one SQLite file: base stations,
+// end-points, uplinks, downlinks, Application Centers, usage counters and the sessions
+// kept for a resume.
 package registry
 
 import (

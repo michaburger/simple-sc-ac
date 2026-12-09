@@ -150,7 +150,7 @@ func TestTwoTypesOverride(t *testing.T) {
 			t.Fatalf("%s: %s", r.EpEUI, findings(r))
 		}
 	}
-	if len(d.Accepted()) != 3 {
+	if len(accepted(d)) != 3 {
 		t.Fatal("want 3 accepted records")
 	}
 	num := func(r *Record, k string) string { return string(r.Fields[k].(json.Number)) }
@@ -220,7 +220,7 @@ func TestRawErrorsBelongToTheirEndPoint(t *testing.T) {
 	if d.Records[1].OK() || !hasFinding(d.Records[1].Findings, "/epTypes/0/epInfo/1/epEui", "does not match") {
 		t.Errorf("second end-point: %s", findings(d.Records[1]))
 	}
-	if len(d.Accepted()) != 1 {
+	if len(accepted(d)) != 1 {
 		t.Error("want one accepted record")
 	}
 }
@@ -331,7 +331,7 @@ func TestValidVariants(t *testing.T) {
 			c.ep(ep)
 		}
 		d := r.Read(doc(t, typ, ep), c.opt)
-		if len(d.Accepted()) != 1 {
+		if len(accepted(d)) != 1 {
 			t.Errorf("%s: document %v, record %s", c.name, d.Findings, findings(d.Records[0]))
 		}
 	}
@@ -367,7 +367,7 @@ func TestWarnings(t *testing.T) {
 func TestDuplicateEndPoint(t *testing.T) {
 	eui := "70-B3-D5-67-12-34-56-78"
 	d := reader(t).Read(doc(t, baseType(), baseEP(eui), baseEP(eui)), withKeys(Options{}))
-	if len(d.Accepted()) != 0 {
+	if len(accepted(d)) != 0 {
 		t.Fatal("both records of a duplicated end-point are rejected")
 	}
 	if !hasFinding(d.Records[1].Findings, "epEui", "appears 2 times") {
@@ -389,7 +389,7 @@ func TestDocumentErrors(t *testing.T) {
 	r := reader(t)
 	for in, want := range cases {
 		d := r.Read([]byte(in), withKeys(Options{}))
-		if d.OK() || len(d.Accepted()) != 0 || !hasFinding(d.Findings, d.Findings[0].Where, want) {
+		if d.OK() || len(accepted(d)) != 0 || !hasFinding(d.Findings, d.Findings[0].Where, want) {
 			t.Errorf("%s: want a document error ...%s..., got %v", in, want, d.Findings)
 		}
 	}
@@ -412,7 +412,7 @@ func TestSchemaLayers(t *testing.T) {
 		t.Fatalf("versions %s", got)
 	}
 	b := []byte(strings.Replace(twoTypes, `"version": "1.0"`, `"version": "1.1"`, 1))
-	if d := r.Read(b, withKeys(Options{})); len(d.Accepted()) != 3 {
+	if d := r.Read(b, withKeys(Options{})); len(accepted(d)) != 3 {
 		t.Fatalf("version 1.1: %v", d.Findings)
 	}
 
@@ -424,4 +424,19 @@ func TestSchemaLayers(t *testing.T) {
 	if _, err := NewReader(fstest.MapFS{}); err == nil {
 		t.Fatal("want an error without any schema")
 	}
+}
+
+// accepted returns the records that can be imported: none if the document has an error,
+// otherwise every record without an error.
+func accepted(d *Document) []*Record {
+	if !d.OK() {
+		return nil
+	}
+	var out []*Record
+	for _, r := range d.Records {
+		if r.OK() {
+			out = append(out, r)
+		}
+	}
+	return out
 }

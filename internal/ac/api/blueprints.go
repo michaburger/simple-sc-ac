@@ -50,7 +50,7 @@ func (a *API) listBlueprints(w http.ResponseWriter, _ *http.Request) {
 func (a *API) getBlueprint(w http.ResponseWriter, r *http.Request) {
 	b, err := a.Store.Blueprint(strings.ToUpper(r.PathValue("typeEui")))
 	if err != nil {
-		fail(w, 404, err)
+		failStore(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", rest.ContentType)
@@ -78,7 +78,7 @@ func (a *API) addBlueprint(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) deleteBlueprint(w http.ResponseWriter, r *http.Request) {
 	if err := a.Store.DeleteBlueprint(strings.ToUpper(r.PathValue("typeEui"))); err != nil {
-		fail(w, 404, err)
+		failStore(w, err)
 		return
 	}
 	w.WriteHeader(204)
@@ -118,7 +118,7 @@ func (a *API) decodeBlueprint(w http.ResponseWriter, r *http.Request) {
 	}
 	b, err := a.Store.Blueprint(strings.ToUpper(r.PathValue("typeEui")))
 	if err != nil {
-		fail(w, 404, err)
+		failStore(w, err)
 		return
 	}
 	d, err := e.Decode(json.RawMessage(b.JSON), q.Direction, q.Format, payload, q.Calib)
@@ -148,7 +148,7 @@ func (a *API) setEndPointBlueprint(w http.ResponseWriter, r *http.Request) {
 	}
 	eui := r.PathValue("eui")
 	if err := a.Store.SetEndPointBlueprint(eui, q.Blueprint); err != nil {
-		fail(w, 404, err)
+		failStore(w, err)
 		return
 	}
 	e, _ := a.Store.EndPoint(eui)

@@ -15,7 +15,7 @@ x-ac: &ac
   build:
     context: ../..
     dockerfile: deploy/docker/Dockerfile
-    args: { PROGRAM: simple-ac }
+    args: { PROGRAM: simple-ac, VERSION: "${VERSION:-dev}" }
   restart: unless-stopped
   depends_on: [ sc, mosquitto ]
 
@@ -24,7 +24,7 @@ services:
     build:
       context: ../..
       dockerfile: deploy/docker/Dockerfile
-      args: { PROGRAM: simple-sc }
+      args: { PROGRAM: simple-sc, VERSION: "${VERSION:-dev}" }
     restart: unless-stopped
     environment:
       SSCAC_BSSCI_CERT_HOSTS: sc

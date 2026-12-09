@@ -130,7 +130,7 @@ payload as hex. `receptions` has one entry per base station that received it.
 ```json
 [
   {
-    "acEui": "02-8F-D3-66-21-EF-F2-B6",
+    "acEui": "02-AB-CD-EF-01-23-45-67",
     "day": "2026-11-24",
     "counters": { "registrations": 1, "uplinks": 3, "uplinks_delivered": 3 },
     "activeEndPoints": 1

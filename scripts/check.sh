@@ -1,5 +1,5 @@
 #!/bin/sh
-# Quick check before every commit: formatting, vet and all tests.
+# Quick check before every commit: formatting, go.mod, vet and all tests.
 # See docs/testing.md.
 set -eu
 cd "$(dirname "$0")/.."
@@ -9,6 +9,7 @@ if [ -n "$unformatted" ]; then
 	echo "$unformatted"
 	exit 1
 fi
+go mod tidy -diff
 go vet ./...
 go test "$@" ./...
 echo "check passed"

@@ -138,7 +138,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 const testKey = "000102030405060708090A0B0C0D0E0F" // generated, not a device key
 
 // Connect, attach over the air, propagation, deduplicated uplink, detach.
-func TestE2E1(t *testing.T) {
+func TestAttachUplinkDetach(t *testing.T) {
 	for _, ver := range []string{"1.1.0", "1.0.0"} {
 		t.Run(ver, func(t *testing.T) {
 			l := newLab(t, version.Follow, "accept")
