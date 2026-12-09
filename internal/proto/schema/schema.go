@@ -15,6 +15,8 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/michaburger/simple-sc-ac/internal/proto/version"
 )
 
 // Field describes one field of a message.
@@ -288,7 +290,8 @@ func (set *Set) Get(iface, version string) (*Schema, bool) {
 	return s, ok
 }
 
-// Versions lists the loaded versions of an interface, sorted.
+// Versions lists the loaded versions of an interface, lowest first. Callers take the last
+// one as the highest, so 1.10.0 has to sort after 1.9.0.
 func (set *Set) Versions(iface string) []string {
 	var out []string
 	for _, s := range set.byKey {
@@ -296,6 +299,13 @@ func (set *Set) Versions(iface string) []string {
 			out = append(out, s.Version)
 		}
 	}
-	sort.Strings(out)
+	sort.Slice(out, func(i, j int) bool {
+		a, errA := version.Parse(out[i])
+		b, errB := version.Parse(out[j])
+		if errA != nil || errB != nil {
+			return out[i] < out[j]
+		}
+		return a.Less(b)
+	})
 	return out
 }

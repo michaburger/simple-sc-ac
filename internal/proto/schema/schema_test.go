@@ -173,10 +173,14 @@ func TestLayerReplacesVersion(t *testing.T) {
 		return &fstest.MapFile{Data: []byte("interface: x\nversion: \"" + version + "\"\nidentifier: " + id + "\noperations: {}\n")}
 	}
 	built := fstest.MapFS{"x-1.0.yaml": doc("1.0.0", "BUILTIN0"), "x-1.1.yaml": doc("1.1.0", "BUILTIN1")}
-	folder := fstest.MapFS{"mine.yaml": doc("1.1.0", "FOLDER01"), "new.yaml": doc("2.0.0", "FOLDER02")}
+	folder := fstest.MapFS{"mine.yaml": doc("1.1.0", "FOLDER01"), "new.yaml": doc("2.0.0", "FOLDER02"), "x-1.9.yaml": doc("1.9.0", "FOLDER03"),
+		"x-1.10.yaml": doc("1.10.0", "FOLDER04")}
 	set, err := Load(built, folder)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if got := strings.Join(set.Versions("x"), " "); got != "1.0.0 1.1.0 1.9.0 1.10.0 2.0.0" {
+		t.Errorf("versions %s, want them in numeric order", got)
 	}
 	for version, want := range map[string]string{"1.0.0": "BUILTIN0", "1.1.0": "FOLDER01", "2.0.0": "FOLDER02"} {
 		if s, ok := set.Get("x", version); !ok || s.Identifier != want {
