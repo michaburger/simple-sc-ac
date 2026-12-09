@@ -101,18 +101,11 @@ func serve(cfg config.SC, env *app.Env, caDir string) error {
 		return err
 	}
 	defer reg.Close()
-	var sink trace.Sink = trace.Discard
-	if cfg.TraceFile != "-" {
-		if err := os.MkdirAll(filepath.Dir(cfg.TraceFile), 0o755); err != nil {
-			return err
-		}
-		f, err := os.OpenFile(cfg.TraceFile, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		sink = trace.NewJSONLines(f)
+	sink, closeTrace, err := trace.OpenFile(cfg.TraceFile)
+	if err != nil {
+		return err
 	}
+	defer closeTrace()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	errc := make(chan error, 3)
