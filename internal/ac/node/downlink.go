@@ -172,9 +172,10 @@ func (n *Node) send(ctx context.Context, c *scclient.Client, eui string, id int6
 }
 
 // release sends the oldest held downlink of an end-point after an uplink that opened a
-// downlink window, through the Service Center of that uplink.
-func (n *Node) release(sc, eui string) {
-	d, err := n.cfg.Store.HeldDownlink(eui)
+// downlink window, through the Service Center of that uplink. Only a downlink that was
+// held when the uplink arrived (at, Unix ns) goes: a later one waits for the next window.
+func (n *Node) release(sc, eui string, at int64) {
+	d, err := n.cfg.Store.ClaimHeldDownlink(eui, at)
 	if err != nil {
 		return
 	}

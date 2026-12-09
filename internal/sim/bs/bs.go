@@ -301,11 +301,15 @@ func (b *BS) Attach(ctx context.Context, ep *EndPoint, snr, rssi float64) (Attac
 }
 
 // Uplink sends one uplink of ep with the given packet counter. With ep.DlOpen the
-// downlink window that follows sends the first queued downlink of ep.
+// downlink window that follows sends the first downlink of ep queued before the uplink.
 func (b *BS) Uplink(ctx context.Context, ep *EndPoint, packetCnt uint32, data []byte, snr, rssi float64) error {
 	op := b.sch.Operations["ulData"]
 	ack := ep.ackNext
 	ep.ackNext = false
+	window := func(context.Context) {}
+	if ep.DlOpen {
+		window = b.window(ep, packetCnt)
+	}
 	_, err := b.eng.Call(ctx, "ulData", b.sch.Fit(op, schema.Init, map[string]any{
 		"epEui": uint64(ep.EUI), "rxTime": uint64(time.Now().UnixNano()), "packetCnt": uint64(packetCnt),
 		"snr": snr, "rssi": rssi, "userData": data, "dlOpen": ep.DlOpen, "responseExp": false, "dlAck": ack,
@@ -326,9 +330,7 @@ func (b *BS) Uplink(ctx context.Context, ep *EndPoint, packetCnt uint32, data []
 		b.report(ctx, "dlRxStat", map[string]any{"epEui": uint64(ep.EUI), "rxTime": uint64(time.Now().UnixNano()),
 			"packetCnt": uint64(packetCnt), "dlRxSnr": snr - 2, "dlRxRssi": rssi - 3})
 	}
-	if ep.DlOpen {
-		return b.window(ctx, ep, packetCnt)
-	}
+	window(ctx)
 	return nil
 }
 
