@@ -460,24 +460,6 @@ func (s *Server) retain(sess *Session) {
 		NextOwn: next, LastPeer: last, PeerSeen: seen})
 }
 
-// flushAll stores every uplink that is still in its deduplication window, at shutdown, so
-// that it is not lost when the registry closes.
-func (d *dedup) flushAll() {
-	d.mu.Lock()
-	var due []registry.Uplink
-	for _, e := range d.order {
-		if u, ok := d.open[e.key]; ok {
-			due = append(due, *u)
-			delete(d.open, e.key)
-		}
-	}
-	d.order = nil
-	d.mu.Unlock()
-	for _, u := range due {
-		d.flush(u)
-	}
-}
-
 func optInt(v any) *int64 {
 	if i, ok := schema.AsInt64(v); ok {
 		return &i
