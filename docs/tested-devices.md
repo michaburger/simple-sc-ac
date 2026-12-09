@@ -20,6 +20,7 @@ the payloads with the device's blueprint.
 |---|---|---|
 | STMicroelectronics NUCLEO-WL33CC (STM32WL3) | class A, over-the-air attach | uplink, deduplication over two base stations, over-the-air attach and detach, class A downlink, downlink revoke, blueprint decoding |
 | Swissphone m.YON-A module | class A, over-the-air attach | uplink, deduplication over two base stations, over-the-air attach, class A downlink from 1 to 200 bytes |
+| Swissphone m.YON2-C module | class A and C, over-the-air attach | uplink, over-the-air attach, class A downlink |
 | OpenMioty demo kit | class Z | uplink, deduplication over two base stations |
 | Arduino Nesso N1 with the OpenMioty library | class Z | uplink, deduplication over two base stations |
 | SAF Aranet4 CO2 | class Z | uplink, deduplication over two base stations, blueprint decoding |
