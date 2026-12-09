@@ -118,8 +118,17 @@ func (e *Engine) call(out any, name string, args ...any) (err error) {
 		}
 	}
 	if e.Timeout > 0 {
-		t := time.AfterFunc(e.Timeout, func() { e.vm.Interrupt("time limit of " + e.Timeout.String() + " reached") })
-		defer func() { t.Stop(); e.vm.ClearInterrupt() }()
+		fired := make(chan struct{})
+		t := time.AfterFunc(e.Timeout, func() {
+			e.vm.Interrupt("time limit of " + e.Timeout.String() + " reached")
+			close(fired)
+		})
+		defer func() {
+			if !t.Stop() {
+				<-fired // a late interrupt would otherwise hit the next call
+			}
+			e.vm.ClearInterrupt()
+		}()
 	}
 	res, err := fn(e.api, vals...)
 	if err != nil {
