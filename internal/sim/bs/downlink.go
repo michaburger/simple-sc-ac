@@ -94,13 +94,14 @@ func (b *BS) Sent() []Downlink {
 // results after the uplink.
 func (b *BS) window(ep *EndPoint, packetCnt uint32) (report func(context.Context)) {
 	key := ep.EUI.String()
-	var send, gone *Downlink
+	var send *Downlink
+	var gone []*Downlink
 	b.mu.Lock()
 	for i := 0; i < len(b.queue[key]); i++ {
 		d := b.queue[key][i]
 		data, ok, behind := d.pick(uint64(packetCnt))
 		if behind {
-			gone = d
+			gone = append(gone, d)
 			b.queue[key] = append(b.queue[key][:i], b.queue[key][i+1:]...)
 			i--
 			continue
@@ -118,8 +119,8 @@ func (b *BS) window(ep *EndPoint, packetCnt uint32) (report func(context.Context
 		ep.ackNext = !ep.MissDL
 	}
 	return func(ctx context.Context) {
-		if gone != nil {
-			b.result(ctx, gone, "expired", 0)
+		for _, d := range gone {
+			b.result(ctx, d, "expired", 0)
 		}
 		if send != nil {
 			b.result(ctx, send, "sent", uint64(packetCnt))

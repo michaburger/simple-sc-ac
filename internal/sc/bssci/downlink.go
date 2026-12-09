@@ -29,7 +29,7 @@ func (sess *Session) canDownlink() bool {
 	default:
 		return false
 	}
-	return sess.State == "enabled" && sess.Bidi
+	return sess.enabled.Load() && sess.Bidi
 }
 
 // pickBS chooses the base station for a downlink of an end-point: the requested one,

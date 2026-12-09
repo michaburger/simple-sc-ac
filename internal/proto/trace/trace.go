@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -61,6 +63,22 @@ func (j *JSONLines) Trace(r Record) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	_ = j.enc.Encode(r)
+}
+
+// OpenFile appends JSON lines to the file at path, creating its directory. The path "-"
+// turns tracing off. The returned function closes the file.
+func OpenFile(path string) (Sink, func() error, error) {
+	if path == "-" {
+		return Discard, func() error { return nil }, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, nil, err
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return nil, nil, err
+	}
+	return NewJSONLines(f), f.Close, nil
 }
 
 // Memory keeps records in memory, for tests.

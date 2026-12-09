@@ -1,14 +1,13 @@
 # fly.io deployment of simple-sc. Base stations connect with raw TLS on port 16107 and
 # Application Centers on port 17107, which
 # needs a dedicated IPv4 address (fly ips allocate-v4) or IPv6. The admin REST interface
-# stays on 127.0.0.1 inside the machine, reach it with "fly ssh console" or "fly proxy".
+# is on the private network of the organisation only, see SSCAC_ADMIN_LISTEN below.
+# See docs/fly-io.md.
 #
 #   fly launch --no-deploy --copy-config --config deploy/fly/fly.sc.toml --name <your-app>
 #   fly volumes create sc_data --size 1 --region fra --config deploy/fly/fly.sc.toml
 #   fly ips allocate-v4 --config deploy/fly/fly.sc.toml
 #   fly deploy --config deploy/fly/fly.sc.toml
-#
-# Put the interface schema files into /data/schemas (fly ssh sftp shell), then restart.
 
 app = "simple-sc-ac-sc"
 primary_region = "fra"

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -42,7 +43,7 @@ type Listener struct {
 // BSSCIOptions are the base station settings of simple-sc.
 type BSSCIOptions struct {
 	Listener
-	// UnknownBaseStations: reject, pending (default) or accept, see the trust model.
+	// UnknownBaseStations: reject, pending (default) or accept, see docs/base-stations.md.
 	UnknownBaseStations string        `toml:"unknown_base_stations"`
 	DedupWindow         time.Duration `toml:"dedup_window"`
 	StatusInterval      time.Duration `toml:"status_interval"`
@@ -189,7 +190,7 @@ func DefaultAC() AC {
 
 // Load fills cfg (holding the defaults) from the file at path, if path is not empty, and
 // then from the environment. A missing file named explicitly is an error. Unknown keys in
-// the file are an error, so that typos do not go unnoticed.
+// the file and values outside their list are errors, so that typos do not go unnoticed.
 func Load(cfg any, path string, environ []string) error {
 	if path != "" {
 		md, err := toml.DecodeFile(path, cfg)
@@ -231,7 +232,43 @@ func Load(cfg any, path string, environ []string) error {
 	if len(unknown) > 0 {
 		return fmt.Errorf("config: unknown environment variables: %s", strings.Join(unknown, ", "))
 	}
+	if v, ok := cfg.(interface{ Validate() error }); ok {
+		return v.Validate()
+	}
 	return nil
+}
+
+// oneOf checks a setting that takes one of a list of values. section is empty for a top
+// level key.
+func oneOf(section, key, value string, valid ...string) error {
+	if slices.Contains(valid, value) {
+		return nil
+	}
+	name, env := key, EnvPrefix+"_"+strings.ToUpper(key)
+	if section != "" {
+		name, env = "["+section+"] "+key, EnvPrefix+"_"+strings.ToUpper(section)+"_"+strings.ToUpper(key)
+	}
+	want := strings.Join(valid[:len(valid)-1], ", ") + " or " + valid[len(valid)-1]
+	return fmt.Errorf("config: %s (%s) is %q, want %s", name, env, value, want)
+}
+
+// Validate checks the settings that take one of a list of values.
+func (c Common) Validate() error {
+	return oneOf("", "log_level", strings.ToLower(c.LogLevel), "debug", "info", "warn", "error")
+}
+
+func (l Listener) validate(section string) error {
+	return errors.Join(
+		oneOf(section, "policy", l.Policy, "follow", "offer-highest"),
+		oneOf(section, "mode", l.Mode, "strict", "lenient"))
+}
+
+// Validate checks the settings that take one of a list of values.
+func (c SC) Validate() error {
+	return errors.Join(c.Common.Validate(),
+		c.BSSCI.validate("bssci"),
+		oneOf("bssci", "unknown_base_stations", c.BSSCI.UnknownBaseStations, "pending", "accept", "reject"),
+		c.SCACI.validate("scaci"))
 }
 
 var durationType = reflect.TypeOf(time.Duration(0))

@@ -4,6 +4,7 @@
 //	simple-ac sc request -name lab           create key and certificate request for a Service Center
 //	simple-ac sc add bundle.json             import the bundle a Service Center issued
 //	simple-ac sc list                        show the configured Service Centers
+//	simple-ac sc remove lab                  remove a Service Center, while simple-ac is stopped
 //	simple-ac -version
 package main
 
@@ -77,16 +78,11 @@ func run(args []string) error {
 		return err
 	}
 	defer st.Close()
-	var sink trace.Sink = trace.Discard
-	if cfg.TraceFile != "-" {
-		_ = os.MkdirAll(filepath.Dir(cfg.TraceFile), 0o755)
-		f, err := os.OpenFile(cfg.TraceFile, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		sink = trace.NewJSONLines(f)
+	sink, closeTrace, err := trace.OpenFile(cfg.TraceFile)
+	if err != nil {
+		return err
 	}
+	defer closeTrace()
 	passports, err := passportReader(cfg.SchemaDir)
 	if err != nil {
 		return err

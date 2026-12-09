@@ -43,7 +43,7 @@ func preAttached(eui idt.EUI64, sh idt.ShortAddr) acstore.EndPoint {
 	return acstore.EndPoint{EUI: eui.String(), NwkKey: testKey, Class: "a", PreAttach: true, ShAddr: &sh}
 }
 
-// E2E-5, topology B: two Application Centers on one Service Center, each with its own
+// Two Application Centers on one Service Center, each with its own
 // end-points. Every uplink reaches its owner only.
 func TestTopologyB(t *testing.T) {
 	s := startSC(t)
@@ -100,7 +100,7 @@ func TestTopologyB(t *testing.T) {
 	}
 }
 
-// E2E-6, topology C: one Application Center on two Service Centers, the same end-point
+// One Application Center on two Service Centers, the same end-point
 // registered at both. An uplink both networks hear reaches the outputs once, with the
 // receptions of both. A downlink goes to the Service Center that heard it last.
 func TestTopologyC(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"crypto/aes"
 	"crypto/subtle"
 	"encoding/binary"
+	"errors"
 )
 
 // AttachSignature computes the 4 byte signature of an over-the-air attach request: the
@@ -13,8 +14,7 @@ import (
 //	EUI-64 (8) | 0xFF | 0x00 | attach counter (4) | 0xFFFF
 //
 // truncated to its 4 most significant bytes. EUI-64 and counter are most significant
-// octet first. The octet order of the counter is still to be confirmed with a recorded
-// attach of a real end-point.
+// octet first.
 func AttachSignature(networkKey []byte, epEUI uint64, attachCnt uint32) ([4]byte, error) {
 	var out [4]byte
 	v := make([]byte, 16)
@@ -66,8 +66,4 @@ func SessionKey(networkKey []byte, epEUI uint64, nonce, sign []byte) ([16]byte, 
 	return out, nil
 }
 
-var errBadLen = errorString("mcrypto: nonce and signature must be 4 bytes")
-
-type errorString string
-
-func (e errorString) Error() string { return string(e) }
+var errBadLen = errors.New("mcrypto: nonce and signature must be 4 bytes")

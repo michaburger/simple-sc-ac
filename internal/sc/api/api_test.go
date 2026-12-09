@@ -48,14 +48,14 @@ func TestEndPointsAndBaseStations(t *testing.T) {
 	if strings.Contains(b.String(), "0102030405") {
 		t.Fatal("network key in the list")
 	}
-	_ = reg.AddBaseStation("70-B3-D5-9C-D0-00-09-E2", "pending", "")
-	if c := post("/api/basestations/70-B3-D5-9C-D0-00-09-E2/accept", ""); c != 200 {
+	_ = reg.AddBaseStation("02-00-00-00-00-00-0B-01", "pending", "")
+	if c := post("/api/basestations/02-00-00-00-00-00-0B-01/accept", ""); c != 200 {
 		t.Fatalf("accept %d", c)
 	}
-	if bs, _ := reg.BaseStation("70-B3-D5-9C-D0-00-09-E2"); bs.State != "enabled" {
+	if bs, _ := reg.BaseStation("02-00-00-00-00-00-0B-01"); bs.State != "enabled" {
 		t.Fatal(bs.State)
 	}
-	if c := post("/api/basestations/70-B3-D5-9C-D0-00-09-E3/accept", ""); c != 404 {
+	if c := post("/api/basestations/02-00-00-00-00-00-0B-02/accept", ""); c != 404 {
 		t.Fatalf("unknown base station %d", c)
 	}
 	req, _ := http.NewRequest("DELETE", srv.URL+"/api/endpoints/02-00-00-00-00-00-00-01", nil)

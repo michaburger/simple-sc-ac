@@ -18,8 +18,11 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -95,7 +98,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	ca, _, err := labca.Init(filepath.Join(*dataDir, "ca"), "simple-sc lab CA")
+	caDir := filepath.Join(*dataDir, "ca")
+	ca, err := labca.Load(caDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("no lab certificate authority in %s: start simple-sc once with this data folder, or point -data at the data folder of your simple-sc", caDir)
+	}
 	if err != nil {
 		return err
 	}
@@ -112,7 +119,9 @@ func run() error {
 	}
 	sn := *serverName
 	if sn == "" {
-		sn = strings.Split(*scAddr, ":")[0]
+		if sn, _, err = net.SplitHostPort(*scAddr); err != nil {
+			return err
+		}
 	}
 	ctx := context.Background()
 	b, err := bs.Dial(ctx, *scAddr, bs.Config{EUI: eui, Version: *ver, Bidi: true, Schemas: set, DLExpiry: *dlExpiry,

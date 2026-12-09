@@ -27,7 +27,7 @@ func TestInitIssueAndMutualTLS(t *testing.T) {
 	if _, err := ca.Issue(dir, Request{Name: "sc", Server: true, Hosts: []string{"127.0.0.1", "localhost"}}); err != nil {
 		t.Fatal(err)
 	}
-	fp, err := ca.Issue(dir, Request{Name: "bs", EUI: "70-B3-D5-9C-D0-00-09-BB"})
+	fp, err := ca.Issue(dir, Request{Name: "bs", EUI: "70-B3-D5-00-00-00-00-01"})
 	if err != nil || len(fp) != 64 {
 		t.Fatalf("fingerprint %q %v", fp, err)
 	}
@@ -73,7 +73,7 @@ func TestInitIssueAndMutualTLS(t *testing.T) {
 	if Fingerprint(peer) != fp {
 		t.Fatal("fingerprint differs")
 	}
-	if len(peer.URIs) != 1 || peer.URIs[0].String() != "urn:simple-sc-ac:eui64:70-B3-D5-9C-D0-00-09-BB" {
+	if len(peer.URIs) != 1 || peer.URIs[0].String() != "urn:simple-sc-ac:eui64:70-B3-D5-00-00-00-00-01" {
 		t.Fatalf("EUI SAN %v", peer.URIs)
 	}
 

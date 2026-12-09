@@ -87,24 +87,10 @@ curl -X POST localhost:8108/api/servicecenters --data-binary @bundle.json
 ## Shortcut for a lab
 
 When you run both on your own computer, skip the request: `simple-sc ac add` without
-`-csr` creates the key as well and puts it into the bundle. Give the two programs
-different data folders:
-
-```sh
-EUI=$(SSCAC_DATA_DIR=ac-data ./bin/simple-ac sc list | head -1 | awk '{print $NF}')
-SSCAC_DATA_DIR=sc-data ./bin/simple-sc ac add -eui $EUI -address 127.0.0.1:17107 -sc-name lab -out bundle.json
-SSCAC_DATA_DIR=ac-data ./bin/simple-ac sc add bundle.json
-```
-
-Then start both, each in its own terminal:
-
-```sh
-SSCAC_DATA_DIR=sc-data SSCAC_BSSCI_UNKNOWN_BASE_STATIONS=accept ./bin/simple-sc
-SSCAC_DATA_DIR=ac-data ./bin/simple-ac
-```
-
-The Service Center has then seen the private key of the Application Center. That is fine
-in a lab, not beyond. Keep the bundle file private.
+`-csr` creates the key as well and puts it into the bundle.
+[Getting started](getting-started.md#2-connect-simple-ac) shows it step by step. The
+Service Center has then seen the private key of the Application Center. That is fine in
+a lab, not beyond. Keep the bundle file private.
 
 ## Add end-points
 

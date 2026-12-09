@@ -2,6 +2,7 @@
 //
 //	simple-sc [-config sc.toml]              run the Service Center
 //	simple-sc ca issue -name bs1 [-eui ...]  issue a certificate from the lab CA
+//	simple-sc ac add -eui ... [-csr ...]     register an Application Center, write its bundle
 //	simple-sc -version
 package main
 
@@ -78,8 +79,8 @@ func run(args []string) error {
 	if _, err := os.Stat(filepath.Join(caDir, "sc.pem")); os.IsNotExist(err) {
 		host, _ := os.Hostname()
 		hosts := []string{host, "localhost", "127.0.0.1"}
-		if app := os.Getenv("FLY_APP_NAME"); app != "" {
-			hosts = append(hosts, app+".fly.dev")
+		if flyApp := os.Getenv("FLY_APP_NAME"); flyApp != "" {
+			hosts = append(hosts, flyApp+".fly.dev")
 		}
 		for _, h := range strings.Split(cfg.BSSCI.CertHosts, ",") {
 			if h = strings.TrimSpace(h); h != "" {
@@ -101,18 +102,11 @@ func serve(cfg config.SC, env *app.Env, caDir string) error {
 		return err
 	}
 	defer reg.Close()
-	var sink trace.Sink = trace.Discard
-	if cfg.TraceFile != "-" {
-		if err := os.MkdirAll(filepath.Dir(cfg.TraceFile), 0o755); err != nil {
-			return err
-		}
-		f, err := os.OpenFile(cfg.TraceFile, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		sink = trace.NewJSONLines(f)
+	sink, closeTrace, err := trace.OpenFile(cfg.TraceFile)
+	if err != nil {
+		return err
 	}
+	defer closeTrace()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	errc := make(chan error, 3)
@@ -132,13 +126,9 @@ func serve(cfg config.SC, env *app.Env, caDir string) error {
 		if err != nil {
 			return err
 		}
-		mode := engine.Strict
-		if cfg.SCACI.Mode == "lenient" {
-			mode = engine.Lenient
-		}
 		ac, err = scaci.New(scaci.Config{
 			SCEui: env.EUI, Schemas: env.Schemas, Registry: reg, Log: log.With("iface", "scaci"), Trace: sink, TLS: tlsCfg,
-			Policy: policy, Mode: mode, ResponseTimeout: cfg.SCACI.ResponseTimeout, IdlePing: cfg.SCACI.IdlePing,
+			Policy: policy, Mode: engineMode(cfg.SCACI.Mode), ResponseTimeout: cfg.SCACI.ResponseTimeout, IdlePing: cfg.SCACI.IdlePing,
 			BufferAge: cfg.SCACI.BufferAge, BufferMax: cfg.SCACI.BufferMax, SessionRetention: cfg.SCACI.SessionRetention, Name: "simple-sc", SwVersion: buildinfo.Version,
 		})
 		if err != nil {
@@ -154,13 +144,9 @@ func serve(cfg config.SC, env *app.Env, caDir string) error {
 		if err != nil {
 			return err
 		}
-		mode := engine.Lenient
-		if cfg.BSSCI.Mode == "strict" {
-			mode = engine.Strict
-		}
 		bs, err = bssci.New(bssci.Config{
 			SCEui: env.EUI, Schemas: env.Schemas, Registry: reg, Log: log.With("iface", "bssci"), Trace: sink, TLS: tlsCfg,
-			Policy: policy, Mode: mode, Unknown: cfg.BSSCI.UnknownBaseStations, ResponseTimeout: cfg.BSSCI.ResponseTimeout,
+			Policy: policy, Mode: engineMode(cfg.BSSCI.Mode), Unknown: cfg.BSSCI.UnknownBaseStations, ResponseTimeout: cfg.BSSCI.ResponseTimeout,
 			IdlePing: cfg.BSSCI.IdlePing, SessionRetention: cfg.BSSCI.SessionRetention, StatusInterval: cfg.BSSCI.StatusInterval, DedupWindow: cfg.BSSCI.DedupWindow,
 			Name: "simple-sc", SwVersion: buildinfo.Version, Events: events(ac),
 		})
@@ -312,6 +298,14 @@ func acCommand(args []string) error {
 	return nil
 }
 
+// engineMode maps the mode setting, which config.Load checked, to the engine mode.
+func engineMode(s string) engine.Mode {
+	if s == "lenient" {
+		return engine.Lenient
+	}
+	return engine.Strict
+}
+
 func loadConfig(path string) (config.SC, error) {
 	cfg := config.DefaultSC()
 	err := config.Load(&cfg, path, os.Environ())
@@ -325,7 +319,7 @@ func caCommand(args []string) error {
 	fs := flag.NewFlagSet("ca issue", flag.ContinueOnError)
 	cfgPath := fs.String("config", os.Getenv("SSCAC_CONFIG"), "configuration file (TOML), optional")
 	name := fs.String("name", "", "certificate name, e.g. bs-1 or ac-lab")
-	eui := fs.String("eui", "", "EUI-64 of the peer, e.g. 70-B3-D5-9C-D0-00-09-BB")
+	eui := fs.String("eui", "", "EUI-64 of the peer, e.g. 70-B3-D5-00-00-00-00-01")
 	server := fs.Bool("server", false, "server certificate instead of client certificate")
 	hosts := fs.String("host", "", "comma separated host names or addresses (server certificates)")
 	out := fs.String("out", "", "output directory, default <data_dir>/ca/issued")

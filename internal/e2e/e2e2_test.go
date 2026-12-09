@@ -255,7 +255,7 @@ func mustKey(t *testing.T) []byte {
 	return k[:]
 }
 
-// E2E-2: AC onboarding, registration, attach, uplink and end-point status in the AC,
+// AC onboarding, registration, attach, uplink and end-point status in the AC,
 // deregistration.
 func TestE2E2(t *testing.T) {
 	s := startSC(t)

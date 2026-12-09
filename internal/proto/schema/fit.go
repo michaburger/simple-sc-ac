@@ -14,9 +14,3 @@ func (s *Schema) Fit(op *Operation, part Part, values map[string]any) map[string
 	}
 	return out
 }
-
-// Has reports whether the message part defines a field.
-func (s *Schema) Has(op *Operation, part Part, field string) bool {
-	_, ok := s.MessageFields(op, part)[field]
-	return ok
-}

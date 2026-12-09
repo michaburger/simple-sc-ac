@@ -88,8 +88,6 @@ type Config struct {
 	ResponseTimeout time.Duration
 	// IdlePing sends a ping after this much idle time, 0 disables it.
 	IdlePing time.Duration
-	// MaxPayload of a received frame, default framing.DefaultMaxPayload.
-	MaxPayload int
 }
 
 // Engine runs one connection.
@@ -108,7 +106,6 @@ type Engine struct {
 	serving  map[int64]*operation // operations the peer started, waiting for complete
 	lastIO   time.Time
 	closed   bool
-	closeErr error
 	done     chan struct{}
 	ready    chan struct{} // closed when Run has set up the writer
 }
@@ -119,9 +116,8 @@ type call struct {
 }
 
 type operation struct {
-	op       *schema.Operation
-	answered bool // response or error sent
-	timer    *time.Timer
+	op    *schema.Operation
+	timer *time.Timer
 }
 
 // ErrClosed is returned by Call after the connection ended.
@@ -183,9 +179,6 @@ func (e *Engine) Run(ctx context.Context, rw io.ReadWriteCloser) error {
 	e.sendMu.Unlock()
 	close(e.ready)
 	r := framing.NewReader(rw, e.idSrc)
-	if e.cfg.MaxPayload > 0 {
-		r.MaxPayload = e.cfg.MaxPayload
-	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go func() { // Close and the end of ctx both close the connection, which ends the read loop
@@ -236,7 +229,7 @@ func (e *Engine) shutdown(err error) {
 		e.mu.Unlock()
 		return
 	}
-	e.closed, e.closeErr = true, err
+	e.closed = true
 	for id, c := range e.pending {
 		close(c.reply)
 		delete(e.pending, id)
@@ -589,7 +582,6 @@ func (e *Engine) onPeerOperation(ctx context.Context, id int64, cmd string, msg 
 		return
 	}
 	e.mu.Lock()
-	o.answered = true
 	o.timer = time.AfterFunc(e.cfg.ResponseTimeout, func() {
 		e.endServing(id, nil, Errorf(ETIMEDOUT, "no %sCmp within %v", op.Command, e.cfg.ResponseTimeout))
 	})
@@ -600,7 +592,7 @@ func (e *Engine) onPeerOperation(ctx context.Context, id int64, cmd string, msg 
 // the errorAck of the peer, which is accepted but not required.
 func (e *Engine) reject(id int64, oe *OpError) {
 	e.mu.Lock()
-	e.serving[id] = &operation{op: &schema.Operation{Command: "error"}, answered: true}
+	e.serving[id] = &operation{op: &schema.Operation{Command: "error"}}
 	e.mu.Unlock()
 	_ = e.send(message("error", id, map[string]any{"code": oe.Code, "message": oe.Message}))
 	e.mu.Lock()

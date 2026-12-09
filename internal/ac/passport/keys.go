@@ -14,7 +14,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 
-	"github.com/michaburger/simple-sc-ac/internal/common/jsonschema"
+	"github.com/michaburger/simple-sc-ac/internal/ac/passport/jsonschema"
 )
 
 // Key-management algorithms for encKeys (clause 5).

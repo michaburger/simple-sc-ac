@@ -21,24 +21,24 @@ func open(t *testing.T) *Registry {
 
 func TestBaseStations(t *testing.T) {
 	r := open(t)
-	if err := r.AddBaseStation("70-B3-D5-9C-D0-00-09-E2", "pending", "FP"); err != nil {
+	if err := r.AddBaseStation("02-00-00-00-00-00-0B-01", "pending", "FP"); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.AddBaseStation("70-B3-D5-9C-D0-00-09-E2", "pending", "FP"); err == nil {
+	if err := r.AddBaseStation("02-00-00-00-00-00-0B-01", "pending", "FP"); err == nil {
 		t.Fatal("duplicate accepted")
 	}
-	if err := r.Connected(BaseStation{EUI: "70-B3-D5-9C-D0-00-09-E2", Version: "1.0.0", Class: "a", Bidi: true, Vendor: "x"}); err != nil {
+	if err := r.Connected(BaseStation{EUI: "02-00-00-00-00-00-0B-01", Version: "1.0.0", Class: "a", Bidi: true, Vendor: "x"}); err != nil {
 		t.Fatal(err)
 	}
-	_ = r.SetStatus("70-B3-D5-9C-D0-00-09-E2", map[string]any{"code": 0})
-	b, err := r.BaseStation("70-B3-D5-9C-D0-00-09-E2")
+	_ = r.SetStatus("02-00-00-00-00-00-0B-01", map[string]any{"code": 0})
+	b, err := r.BaseStation("02-00-00-00-00-00-0B-01")
 	if err != nil || !b.Connected || b.Version != "1.0.0" || string(b.LastStatus) != `{"code":0}` {
 		t.Fatalf("%+v %v", b, err)
 	}
-	if err := r.SetBaseStationState("70-B3-D5-9C-D0-00-09-E2", "enabled", ""); err != nil {
+	if err := r.SetBaseStationState("02-00-00-00-00-00-0B-01", "enabled", ""); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := r.BaseStation("70-B3-D5-9C-D0-00-09-E2"); b.State != "enabled" || b.Fingerprint != "FP" {
+	if b, _ := r.BaseStation("02-00-00-00-00-00-0B-01"); b.State != "enabled" || b.Fingerprint != "FP" {
 		t.Fatalf("%+v", b)
 	}
 	if _, err := r.BaseStation("00-00-00-00-00-00-00-01"); err != ErrNotFound {

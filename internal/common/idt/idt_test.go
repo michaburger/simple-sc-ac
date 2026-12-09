@@ -6,22 +6,22 @@ import (
 )
 
 func TestEUI64(t *testing.T) {
-	e, err := ParseEUI64("70-B3-D5-9C-D0-00-09-BB")
+	e, err := ParseEUI64("70-B3-D5-00-00-00-00-01")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if uint64(e) != 8121069422560414139 {
+	if uint64(e) != 8121068749055852545 {
 		t.Fatalf("value %d", uint64(e))
 	}
-	if e.String() != "70-B3-D5-9C-D0-00-09-BB" {
+	if e.String() != "70-B3-D5-00-00-00-00-01" {
 		t.Fatalf("text %s", e)
 	}
 	if got := EUI64(18205882861800652800).String(); got != "FC-A8-4A-01-00-00-00-00" {
 		t.Fatalf("above 2^63: %s", got)
 	}
 	for _, bad := range []string{
-		"70-b3-d5-9c-d0-00-09-bb", "70B3D59CD00009BB", "70:B3:D5:9C:D0:00:09:BB",
-		"70-B3-D5-9C-D0-00-09", "70-B3-D5-9C-D0-00-09-BG", " 70-B3-D5-9C-D0-00-09-B",
+		"70-b3-d5-00-00-00-00-01", "70B3D50000000001", "70:B3:D5:00:00:00:00:01",
+		"70-B3-D5-00-00-00-00", "70-B3-D5-00-00-00-00-0G", " 70-B3-D5-00-00-00-00-0",
 	} {
 		if _, err := ParseEUI64(bad); err == nil {
 			t.Errorf("%q accepted", bad)

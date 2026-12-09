@@ -63,7 +63,6 @@ type Config struct {
 type Server struct {
 	cfg      Config
 	versions []version.Version
-	mem      *version.Memory
 	mu       sync.Mutex
 	sessions map[string]*session
 	retained psession.Retained
@@ -101,7 +100,7 @@ func New(cfg Config) (*Server, error) {
 		cfg.SessionRetention = 48 * time.Hour
 	}
 	cfg.started = time.Now()
-	s := &Server{cfg: cfg, versions: vs, mem: version.NewMemory(), sessions: map[string]*session{}}
+	s := &Server{cfg: cfg, versions: vs, sessions: map[string]*session{}}
 	s.retained.Retention = cfg.SessionRetention
 	cfg.Registry.RetainedSessions(Interface).Attach(&s.retained, cfg.Log)
 	return s, nil
@@ -200,7 +199,7 @@ func (s *Server) handle(ctx context.Context, conn net.Conn) {
 	req, perr := version.Parse(reqStr)
 	var chosen version.Version
 	if perr == nil {
-		chosen, perr = version.Accept(s.cfg.Policy, req, s.versions, acEui, s.mem)
+		chosen, perr = version.Accept(s.cfg.Policy, req, s.versions, acEui, nil)
 	}
 	sch := top
 	if perr == nil {
@@ -259,7 +258,7 @@ func logDisconnected(log *slog.Logger, err error) {
 	log.Info("Application Center disconnected", "err", err)
 }
 
-// checkConnect applies check 2 of the trust model: the certificate is bound to the AC
+// checkConnect decides whether a connect is accepted: the certificate is bound to the AC
 // registry entry of the EUI in con, the entry is enabled, no other session uses the EUI.
 func (s *Server) checkConnect(sess *session, con map[string]any, fingerprint string, verr error) *engine.OpError {
 	if verr != nil {

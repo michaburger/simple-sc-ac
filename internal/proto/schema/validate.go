@@ -24,9 +24,7 @@ func (f Finding) String() string {
 
 // Result of validating one message.
 type Result struct {
-	Operation *Operation // nil for error and errorAck
-	Part      Part
-	Findings  []Finding
+	Findings []Finding
 }
 
 // Errors returns the findings that make the message invalid, i.e. all findings except
@@ -61,7 +59,6 @@ func (s *Schema) Validate(msg map[string]any) Result {
 		res.Findings = append(res.Findings, Finding{Field: "command", Problem: fmt.Sprintf("unknown command %q", cmd)})
 		return res
 	}
-	res.Operation, res.Part = op, part
 	all := Fields{}
 	for n, f := range s.Core {
 		all[n] = f

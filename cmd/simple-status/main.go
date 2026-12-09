@@ -4,7 +4,8 @@
 //	simple-status -version
 //
 // It shows what the REST interfaces of both programs return, behind a login, and passes
-// only GET requests on to them.
+// only GET requests on to them. With admin_listen set, a second port passes every request
+// on, writes included, after the same login.
 package main
 
 import (

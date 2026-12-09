@@ -1,7 +1,7 @@
 // Command trace-view prints the message trace of simple-sc or simple-ac in a readable form.
 //
 //	trace-view data/trace/trace.jsonl
-//	trace-view -conn bssci/70-B3-D5-9C-D0-00-09-E2 -cmd att -full data/trace/trace.jsonl
+//	trace-view -conn bssci/02-00-00-00-00-00-0B-01 -cmd att -full data/trace/trace.jsonl
 //	trace-view -f data/trace/trace.jsonl      follow the file
 package main
 

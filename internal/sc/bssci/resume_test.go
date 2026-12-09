@@ -83,7 +83,7 @@ func restart(t *testing.T, l *lab, sessions int) {
 	go func() { _ = l.srv.Serve(ctx, tls.NewListener(ln, cfg.TLS)); close(l.served) }()
 }
 
-// E2E-7 on BSSCI: after a connection loss the base station resumes the session, keeps
+// BSSCI: after a connection loss the base station resumes the session, keeps
 // its state, and the operation IDs continue. A new session starts over.
 func TestSessionResume(t *testing.T) {
 	for _, ver := range []string{"1.1.0", "1.0.0"} {

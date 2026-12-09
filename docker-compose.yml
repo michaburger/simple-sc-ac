@@ -1,8 +1,10 @@
-# simple-sc-ac on balena: Service Center, Application Center, status page and MQTT broker
-# on one device (topology A at the edge). See docs/balena.md.
+# The balena release: Service Center, Application Center, status page and MQTT broker on
+# one device. See docs/balena.md. balena needs this file in the repository root.
 #
-# This file stays inside the Compose subset that balena supports: named volumes only, no
-# bind mounts, no env_file. For Docker Compose on a computer use deploy/compose/.
+# For Docker Compose on your own computer use deploy/compose/docker-compose.yml instead:
+# this file publishes the status page on port 80 and an admin pass-through with write
+# access on port 8081. It stays inside the Compose subset that balena supports: named
+# volumes only, no bind mounts, no env_file.
 # The version the programs show is the "version" of balena.yml (deploy/balena/Dockerfile).
 
 version: "2.4"

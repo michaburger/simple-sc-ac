@@ -95,7 +95,7 @@ func (l *lab) state(eui idt.EUI64) registry.EndPoint {
 	return e
 }
 
-// D-60: two base stations hear the same detach. One gets detRsp, the other EINPROGRESS,
+// Two base stations hear the same detach. One gets detRsp, the other EINPROGRESS,
 // the registry changes once, on detCmp of the first. A repeated detach of the detached
 // end-point is answered with detRsp again and changes nothing.
 func TestDetachTwoBaseStations(t *testing.T) {
@@ -175,7 +175,7 @@ func TestDetachNotCompleted(t *testing.T) {
 	waitFor(t, "detach", func() bool { return l.state(ep.EUI).State == "detached" })
 }
 
-// D-60, R3: uplinks of a detached or unknown end-point are counted once per uplink.
+// Uplinks of a detached or unknown end-point are counted once per uplink.
 func TestDroppedUplinksCounted(t *testing.T) {
 	l, _, b1, b2, ep := twoBS(t, "1.1.0")
 	ctx := context.Background()
@@ -203,7 +203,7 @@ func TestDroppedUplinksCounted(t *testing.T) {
 	}
 }
 
-// D-64: a class Z end-point restarts its packet counter. The SC drops the uplinks as
+// A class Z end-point restarts its packet counter. The SC drops the uplinks as
 // replays and counts them, until the administrator resets the counter; then the old
 // counter is accepted and every base station got attPrp again.
 func TestPacketCounterReset(t *testing.T) {
@@ -273,7 +273,7 @@ func TestPacketCounterReset(t *testing.T) {
 	}
 }
 
-// D-61, D-62: a downlink for a base station that does not hold the attachment of the
+// A downlink for a base station that does not hold the attachment of the
 // end-point is refused with EOPNOTSUPP, not forwarded, and listed as failed.
 func TestDownlinkBaseStationWithoutEndPoint(t *testing.T) {
 	l, _, b1, b2, ep := twoBS(t, "1.1.0")
@@ -322,7 +322,7 @@ func TestDownlinkBaseStationWithoutEndPoint(t *testing.T) {
 	}
 }
 
-// E23: closing a session from the SC sends no error message to the base station.
+// Closing a session from the SC sends no error message to the base station.
 func TestCleanCloseSendsNoError(t *testing.T) {
 	l := newLab(t, version.Follow, "accept")
 	b, err := l.dial(b1EUI, "1.1.0")

@@ -25,7 +25,7 @@ func withHardware(t *testing.T, macs []string, balena string) {
 }
 
 func TestConfiguredAndZero(t *testing.T) {
-	r, err := Resolve("sc", "70-B3-D5-9C-D0-00-09-BB", t.TempDir())
+	r, err := Resolve("sc", "70-B3-D5-00-00-00-00-01", t.TempDir())
 	if err != nil || r.Source != Configured || r.Warning != "" {
 		t.Fatalf("%+v %v", r, err)
 	}
@@ -33,7 +33,7 @@ func TestConfiguredAndZero(t *testing.T) {
 	if err != nil || r.EUI != 0 || r.Warning == "" {
 		t.Fatalf("zero EUI without warning: %+v %v", r, err)
 	}
-	if _, err := Resolve("sc", "70b3d59cd00009bb", t.TempDir()); err == nil {
+	if _, err := Resolve("sc", "70b3d50000000001", t.TempDir()); err == nil {
 		t.Fatal("lenient text form accepted")
 	}
 }

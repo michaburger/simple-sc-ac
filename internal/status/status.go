@@ -1,7 +1,8 @@
 // Package status is the read-only status page of simple-sc-ac. It serves one page that
-// shows what the REST interfaces of simple-sc and simple-ac return, behind a login. Only
-// GET requests are passed on, so nothing can be changed through the page, even when it is
-// reachable from the internet.
+// shows what the REST interfaces of simple-sc and simple-ac return, behind a login. The page
+// passes on GET requests only, so nothing can be changed through it, even when it is
+// reachable from the internet. The optional admin pass-through (AdminHandler) passes
+// writes too and stays on a private port.
 package status
 
 import (

@@ -137,7 +137,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 
 const testKey = "000102030405060708090A0B0C0D0E0F" // generated, not a device key
 
-// E2E-1: connect, attach over the air, propagation, deduplicated uplink, detach.
+// Connect, attach over the air, propagation, deduplicated uplink, detach.
 func TestE2E1(t *testing.T) {
 	for _, ver := range []string{"1.1.0", "1.0.0"} {
 		t.Run(ver, func(t *testing.T) {
@@ -229,7 +229,7 @@ func isCode(err error, code int64) bool {
 	return errors.As(err, &oe) && oe.Code == code
 }
 
-// Connect checks of the trust model and unknown base station modes.
+// Connect checks and unknown base station modes.
 func TestConnectChecks(t *testing.T) {
 	l := newLab(t, version.Follow, "reject")
 	if _, err := l.dial(0x02000000000000C1, "1.1.0"); !isCode(err, engine.EPERM) {
@@ -269,7 +269,7 @@ func TestConnectChecks(t *testing.T) {
 	}
 }
 
-// E2E-10, BSSCI part: version arbitration branches.
+// Version arbitration branches.
 func TestVersionArbitration(t *testing.T) {
 	l := newLab(t, version.Follow, "accept")
 	if len(l.set.Versions(Interface)) < 2 {

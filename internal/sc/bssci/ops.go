@@ -5,9 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
-	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/michaburger/simple-sc-ac/internal/common/idt"
@@ -42,7 +40,7 @@ func keyBytes(hexKey string) []byte {
 // operation.
 func (sess *Session) onAttach(msg map[string]any) (map[string]any, *engine.OpError) {
 	s := sess.srv
-	if sess.State != "enabled" {
+	if !sess.enabled.Load() {
 		return nil, engine.Errorf(engine.EPERM, "base station not accepted yet")
 	}
 	eui, _ := euiText(msg["epEui"])
@@ -190,16 +188,15 @@ func reception(bs string, msg map[string]any) registry.Reception {
 //
 // A det of an end-point that is already detached is answered with detRsp again, without
 // any change, so that an end-point that missed the Detach Accept and repeats its Detach
-// Request can finish. ETSI TS 103 357-2 V2.1.1, 4.5.2.2.5: "A detach request from an
-// end-point shall be answered with a detach accept control segment by the base station",
-// with no exception for an end-point the network already detached. The standard does not
-// say whether the end-point repeats a detach request (4.5.3.2 neither).
+// Request can finish. ETSI TS 103 357-2 V2.1.1, 4.5.2.2.5, makes no exception for an
+// end-point the network already detached. It does not say whether the end-point repeats
+// a detach request (4.5.3.2 neither).
 //
 // How the SC computes the signature for the end-point in the response is not described in
 // the specification, so it sends zeros and logs it.
 func (sess *Session) onDetach(msg map[string]any) (map[string]any, *engine.OpError) {
 	s := sess.srv
-	if sess.State != "enabled" {
+	if !sess.enabled.Load() {
 		return nil, engine.Errorf(engine.EPERM, "base station not accepted yet")
 	}
 	eui, _ := euiText(msg["epEui"])
@@ -288,7 +285,7 @@ func (sess *Session) onUplink(msg map[string]any) (map[string]any, *engine.OpErr
 	s := sess.srv
 	eui, _ := euiText(msg["epEui"])
 	cnt, _ := schema.AsUint64(msg["packetCnt"])
-	if sess.State != "enabled" {
+	if !sess.enabled.Load() {
 		sess.log.Info("uplink from a pending base station dropped", "epEui", eui)
 		return map[string]any{}, nil
 	}
@@ -340,8 +337,8 @@ func (s *Server) warnReplay(eui string) bool {
 func (s *Server) DroppedUnknown() int64 { return s.droppedUnknown.Load() }
 
 // ResetPacketCounter makes the SC accept the next uplink of an end-point whatever its
-// packet counter, for a class Z end-point that restarted its counter (D-36 stays: the SC
-// never does this by itself). It sends attPrp again to every base station, so that they
+// packet counter, for a class Z end-point that restarted its counter. The SC never
+// does this by itself. It sends attPrp again to every base station, so that they
 // start over too. It weakens the replay protection once and is logged as a security event.
 func (s *Server) ResetPacketCounter(eui string) (registry.EndPoint, error) {
 	before, err := s.cfg.Registry.EndPoint(eui)
@@ -397,7 +394,7 @@ func (s *Server) storeUplink(u registry.Uplink) {
 // propagate sends the attachment of an end-point to every enabled base station except one.
 func (s *Server) propagate(ep registry.EndPoint, except string) {
 	for _, sess := range s.Sessions() {
-		if sess.BSEui == except || sess.State != "enabled" {
+		if sess.BSEui == except || !sess.enabled.Load() {
 			continue
 		}
 		go sess.attPrp(context.Background(), ep)
@@ -406,7 +403,7 @@ func (s *Server) propagate(ep registry.EndPoint, except string) {
 
 func (s *Server) propagateDetach(eui, except string) {
 	for _, sess := range s.Sessions() {
-		if sess.BSEui == except || sess.State != "enabled" {
+		if sess.BSEui == except || !sess.enabled.Load() {
 			continue
 		}
 		op := sess.sch.Operations["detPrp"]
@@ -486,102 +483,4 @@ func (s *Server) pollStatus(ctx context.Context, sess *Session) {
 			poll()
 		}
 	}
-}
-
-// dedup merges receptions of the same uplink from several base stations within a window.
-// Windows are closed in the order they were opened, by one goroutine, so that uplinks are
-// passed on in the order they arrived.
-type dedup struct {
-	window  time.Duration
-	flush   func(registry.Uplink)
-	mu      sync.Mutex
-	open    map[string]*registry.Uplink
-	order   []dedupEntry
-	wake    chan struct{}
-	dropped map[string]time.Time // dropped uplinks, until the end of their window
-}
-
-type dedupEntry struct {
-	key      string
-	deadline time.Time
-}
-
-func newDedup(window time.Duration, flush func(registry.Uplink)) *dedup {
-	d := &dedup{window: window, flush: flush, open: map[string]*registry.Uplink{}, wake: make(chan struct{}, 1), dropped: map[string]time.Time{}}
-	go d.loop()
-	return d
-}
-
-func (d *dedup) loop() {
-	for {
-		d.mu.Lock()
-		var wait time.Duration = time.Hour
-		if len(d.order) > 0 {
-			wait = time.Until(d.order[0].deadline)
-		}
-		d.mu.Unlock()
-		if wait > 0 {
-			select {
-			case <-time.After(wait):
-			case <-d.wake:
-				continue
-			}
-		}
-		d.mu.Lock()
-		var due []registry.Uplink
-		for len(d.order) > 0 && !time.Now().Before(d.order[0].deadline) {
-			e := d.order[0]
-			d.order = d.order[1:]
-			if u, ok := d.open[e.key]; ok {
-				due = append(due, *u)
-				delete(d.open, e.key)
-			}
-		}
-		d.mu.Unlock()
-		for _, u := range due {
-			d.flush(u)
-		}
-	}
-}
-
-// add returns false when the uplink is older than the last stored one and not part of an
-// open window.
-func (d *dedup) add(ep string, cnt, last int64, rec registry.Reception, data []byte, format int64, flags [3]bool) bool {
-	key := ep + "/" + strconv.FormatInt(cnt, 10)
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if u, ok := d.open[key]; ok {
-		u.Receptions = append(u.Receptions, rec)
-		return true
-	}
-	if cnt <= last {
-		return false
-	}
-	d.open[key] = &registry.Uplink{EPEui: ep, PacketCnt: cnt, RxNs: rec.RxNs, Format: format, Payload: strings.ToUpper(hex.EncodeToString(data)), Receptions: []registry.Reception{rec},
-		DlOpen: flags[0], ResponseExp: flags[1], DlAck: flags[2]}
-	d.order = append(d.order, dedupEntry{key: key, deadline: time.Now().Add(d.window)})
-	select {
-	case d.wake <- struct{}{}:
-	default:
-	}
-	return true
-}
-
-// dropOnce reports whether a dropped uplink is the first copy of its end-point and packet
-// counter within the window, so that it is counted once.
-func (d *dedup) dropOnce(ep string, cnt int64) bool {
-	key := ep + "/" + strconv.FormatInt(cnt, 10)
-	now := time.Now()
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	for k, until := range d.dropped {
-		if now.After(until) {
-			delete(d.dropped, k)
-		}
-	}
-	if _, ok := d.dropped[key]; ok {
-		return false
-	}
-	d.dropped[key] = now.Add(d.window)
-	return true
 }

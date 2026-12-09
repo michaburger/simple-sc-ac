@@ -177,7 +177,7 @@ type Session struct {
 	srv     *Server
 	BSEui   string
 	Version string
-	State   string // registry state at connect: enabled or pending
+	enabled atomic.Bool // false while the base station is pending
 	Class   string
 	Bidi    bool
 	// Vendor, model and software version as the base station sent them in con.
@@ -328,7 +328,7 @@ func (s *Server) handle(ctx context.Context, raw net.Conn) {
 	case conErr != nil:
 	case err != nil:
 		log.Info("base station disconnected", "err", err)
-	default: // a clean close has no error to report (E23)
+	default: // a clean close has no error to report
 		log.Info("base station disconnected")
 	}
 }
@@ -373,7 +373,8 @@ func (sess *Session) isReady() bool {
 	}
 }
 
-// checkConnect applies checks 2 of the trust model to a connect.
+// checkConnect decides whether a connect is accepted: version, certificate bound to the
+// EUI, state of the base station, one session per EUI.
 func (s *Server) checkConnect(sess *Session, con map[string]any, fingerprint string, verr error) *engine.OpError {
 	if verr != nil {
 		sess.log.Warn("connect refused: version", "err", verr)
@@ -391,13 +392,12 @@ func (s *Server) checkConnect(sess *Session, con map[string]any, fingerprint str
 			if err := reg.AddBaseStation(sess.BSEui, "enabled", fingerprint); err != nil {
 				return engine.Errorf(engine.EPERM, "registry: %v", err)
 			}
-			sess.State = "enabled"
+			sess.enabled.Store(true)
 			sess.log.Info("unknown base station accepted (lab mode)", "fingerprint", fingerprint)
 		case "pending":
 			if err := reg.AddBaseStation(sess.BSEui, "pending", fingerprint); err != nil {
 				return engine.Errorf(engine.EPERM, "registry: %v", err)
 			}
-			sess.State = "pending"
 			sess.log.Warn("unknown base station connected as pending, accept it to give it end-point data", "fingerprint", fingerprint)
 		default:
 			sess.log.Warn("connect refused: unknown base station")
@@ -417,7 +417,7 @@ func (s *Server) checkConnect(sess *Session, con map[string]any, fingerprint str
 		if bs.Fingerprint == "" && fingerprint != "" {
 			_ = reg.SetBaseStationState(sess.BSEui, bs.State, fingerprint)
 		}
-		sess.State = bs.State
+		sess.enabled.Store(bs.State == "enabled")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -458,24 +458,6 @@ func (s *Server) retain(sess *Session) {
 	}
 	s.retained.Keep(sess.BSEui, session.State{OwnUUID: sess.scUuid, PeerUUID: sess.bsUuid, Version: sess.Version,
 		NextOwn: next, LastPeer: last, PeerSeen: seen})
-}
-
-// flushAll stores every uplink that is still in its deduplication window, at shutdown, so
-// that it is not lost when the registry closes.
-func (d *dedup) flushAll() {
-	d.mu.Lock()
-	var due []registry.Uplink
-	for _, e := range d.order {
-		if u, ok := d.open[e.key]; ok {
-			due = append(due, *u)
-			delete(d.open, e.key)
-		}
-	}
-	d.order = nil
-	d.mu.Unlock()
-	for _, u := range due {
-		d.flush(u)
-	}
 }
 
 func optInt(v any) *int64 {
@@ -588,11 +570,11 @@ func (s *Server) established(ctx context.Context, sess *Session) {
 	_ = s.cfg.Registry.Connected(registry.BaseStation{EUI: sess.BSEui, Version: sess.Version, Class: sess.Class, Bidi: sess.Bidi,
 		Vendor: sess.Vendor, Model: sess.Model, SwVersion: sess.SwVersion})
 	if sess.resume != nil {
-		sess.log.Info("base station connected, session resumed", "state", sess.State, "class", sess.Class)
+		sess.log.Info("base station connected, session resumed", "state", sess.State(), "class", sess.Class)
 	} else {
-		sess.log.Info("base station connected", "state", sess.State, "class", sess.Class)
+		sess.log.Info("base station connected", "state", sess.State(), "class", sess.Class)
 		s.expireQueued(sess) // a new session: the base station dropped its downlink queue
-		if sess.State == "enabled" {
+		if sess.enabled.Load() {
 			s.syncEndPoints(ctx, sess)
 		}
 	}
@@ -601,13 +583,21 @@ func (s *Server) established(ctx context.Context, sess *Session) {
 	}
 }
 
+// State is the registry state of the base station: enabled or pending.
+func (sess *Session) State() string {
+	if sess.enabled.Load() {
+		return "enabled"
+	}
+	return "pending"
+}
+
 // Enable is called by the admin interface when a pending base station is accepted.
 func (s *Server) Enable(ctx context.Context, bsEui string) {
 	s.mu.Lock()
 	sess := s.sessions[bsEui]
 	s.mu.Unlock()
 	if sess != nil {
-		sess.State = "enabled"
+		sess.enabled.Store(true)
 		s.syncEndPoints(ctx, sess)
 	}
 }

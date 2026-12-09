@@ -1,4 +1,4 @@
-# simple-sc, simple-ac and a Mosquitto broker on one machine (topology A).
+# simple-sc, simple-ac and a Mosquitto broker on one machine.
 # Run from the repository root:  docker compose -f deploy/compose/docker-compose.yml up -d
 # The programs show the version in VERSION, "dev" without it:
 #   VERSION=$(git describe --tags --always) docker compose -f deploy/compose/docker-compose.yml up -d --build

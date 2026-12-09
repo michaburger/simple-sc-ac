@@ -43,7 +43,7 @@ func lowestOut(s *sc, prefix string) int64 {
 	return low
 }
 
-// E2E-7 on SCACI: after a connection loss the AC resumes the session and both sides go on
+// SCACI: after a connection loss the AC resumes the session and both sides go on
 // with their operation IDs. After a graceful disconnect the next session is a new one.
 func TestSCACIResume(t *testing.T) {
 	ctx := context.Background()

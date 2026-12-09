@@ -392,7 +392,7 @@ func (n *Node) accept(sc string, msg map[string]any) {
 		}
 	}
 	ack := flag(msg, "dlAck")
-	id, fresh, err := n.cfg.Store.AddUplinkID(store.Uplink{SC: sc, EPEui: ep, PacketCnt: cnt, RxNs: rx, Format: format,
+	id, fresh, err := n.cfg.Store.AddUplink(store.Uplink{SC: sc, EPEui: ep, PacketCnt: cnt, RxNs: rx, Format: format,
 		Payload: strings.ToUpper(hex.EncodeToString(data)), Receptions: recs, DlOpen: flag(msg, "dlOpen"),
 		ResponseExp: flag(msg, "responseExp"), DlAck: ack, Duplicate: flag(msg, "duplicate"), Note: note})
 	if err != nil {

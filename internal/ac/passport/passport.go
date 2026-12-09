@@ -22,7 +22,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/michaburger/simple-sc-ac/internal/common/jsonschema"
+	"github.com/michaburger/simple-sc-ac/internal/ac/passport/jsonschema"
 )
 
 // Finding is one problem of a document or of one end-point.

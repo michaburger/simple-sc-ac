@@ -205,21 +205,12 @@ func (d *decoder) mapN(n, depth int) (map[string]any, error) {
 	return out, nil
 }
 
-// Options control encoding.
-type Options struct {
-	// BytesAsBin writes []byte as MessagePack bin. The default writes it as an array of
-	// unsigned integers, which is how the interfaces describe byte fields (Numeric[n]).
-	BytesAsBin bool
-}
-
-// Encode encodes v with default options.
-func Encode(v any) ([]byte, error) { return Options{}.Encode(v) }
-
 // Encode encodes v. Maps are written with sorted keys, so the output is deterministic.
 // Supported: nil, bool, all integer types, float32, float64, string, []byte, []any,
-// map[string]any, and slices of the basic types.
-func (o Options) Encode(v any) ([]byte, error) {
-	e := encoder{opt: o}
+// map[string]any, and slices of the basic types. A []byte is written as an array of
+// unsigned integers, which is how the interfaces describe byte fields (Numeric[n]).
+func Encode(v any) ([]byte, error) {
+	var e encoder
 	if err := e.value(v, 0); err != nil {
 		return nil, err
 	}
@@ -227,8 +218,7 @@ func (o Options) Encode(v any) ([]byte, error) {
 }
 
 type encoder struct {
-	b   []byte
-	opt Options
+	b []byte
 }
 
 func (e *encoder) u8(t byte, v uint8)   { e.b = append(e.b, t, v) }
@@ -268,7 +258,7 @@ func (e *encoder) int(v int64) {
 	}
 }
 
-func (e *encoder) header(n int, fix, fixMax byte, t16, t32 byte) {
+func (e *encoder) header(n int, fix, t16, t32 byte) {
 	switch {
 	case n <= 15:
 		e.b = append(e.b, fix|byte(n))
@@ -277,7 +267,6 @@ func (e *encoder) header(n int, fix, fixMax byte, t16, t32 byte) {
 	default:
 		e.u32(t32, uint32(n))
 	}
-	_ = fixMax
 }
 
 func (e *encoder) str(s string) {
@@ -335,32 +324,19 @@ func (e *encoder) value(v any, depth int) error {
 	case string:
 		e.str(x)
 	case []byte:
-		if e.opt.BytesAsBin {
-			n := len(x)
-			switch {
-			case n <= math.MaxUint8:
-				e.u8(0xc4, uint8(n))
-			case n <= math.MaxUint16:
-				e.u16(0xc5, uint16(n))
-			default:
-				e.u32(0xc6, uint32(n))
-			}
-			e.b = append(e.b, x...)
-			return nil
-		}
-		e.header(len(x), 0x90, 0x9f, 0xdc, 0xdd)
+		e.header(len(x), 0x90, 0xdc, 0xdd)
 		for _, c := range x {
 			e.uint(uint64(c))
 		}
 	case []any:
-		e.header(len(x), 0x90, 0x9f, 0xdc, 0xdd)
+		e.header(len(x), 0x90, 0xdc, 0xdd)
 		for _, el := range x {
 			if err := e.value(el, depth+1); err != nil {
 				return err
 			}
 		}
 	case map[string]any:
-		e.header(len(x), 0x80, 0x8f, 0xde, 0xdf)
+		e.header(len(x), 0x80, 0xde, 0xdf)
 		keys := make([]string, 0, len(x))
 		for k := range x {
 			keys = append(keys, k)
@@ -375,7 +351,7 @@ func (e *encoder) value(v any, depth int) error {
 	default:
 		rv := reflect.ValueOf(v)
 		if rv.Kind() == reflect.Slice {
-			e.header(rv.Len(), 0x90, 0x9f, 0xdc, 0xdd)
+			e.header(rv.Len(), 0x90, 0xdc, 0xdd)
 			for i := 0; i < rv.Len(); i++ {
 				if err := e.value(rv.Index(i).Interface(), depth+1); err != nil {
 					return err
