@@ -29,6 +29,15 @@ simple-ac checks the blueprint and stores it under its `typeEui`. A blueprint wi
 is refused with the list of `findings`. Warnings are shown but do not stop it. A blueprint
 with the same `typeEui` replaces the old one.
 
+The check is the mioty Application Layer Specification v1.1.0 and nothing else. An error
+means that the blueprint breaks a rule the specification states, and each finding ends
+with its clause, for example `(ALS 2.2.3)`. Some vendor blueprints break such rules and
+are refused even though other decoders accept them: a lowercase `typeEui`, a format id
+from a reserved range, or two components with the same name. Correct such a blueprint
+before you add it, or ask the vendor for a corrected one. A warning means that the specification is
+unclear there, or that the blueprint is legal but very likely wrong, for example a
+placeholder `typeEui` or a unit that is not an SI symbol.
+
 Try it on a payload before you use it:
 
 ```sh
