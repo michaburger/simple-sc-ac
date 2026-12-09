@@ -81,8 +81,12 @@ type Config struct {
 	// SessionRetention is how long the state of a lost session is kept for a resume,
 	// default 48 hours. A negative value turns resume off.
 	SessionRetention time.Duration
-	Name             string
-	SwVersion        string
+	// RefusalHold is how long simple-sc remembers that a base station refused the version
+	// offered by policy offer-highest, default 24 hours. Within it, the base station gets
+	// the version it asks for.
+	RefusalHold time.Duration
+	Name        string
+	SwVersion   string
 }
 
 // Server accepts base stations.
@@ -91,6 +95,7 @@ type Server struct {
 	versions []version.Version
 	mem      *version.Memory
 	dedup    *dedup
+	quality  *quality
 
 	mu         sync.Mutex
 	sessions   map[string]*Session // by bsEui text
@@ -133,7 +138,10 @@ func New(cfg Config) (*Server, error) {
 	if cfg.SessionRetention == 0 {
 		cfg.SessionRetention = 48 * time.Hour
 	}
-	s := &Server{cfg: cfg, versions: vs, mem: version.NewMemory(), sessions: map[string]*Session{}, attaches: map[string]attachClaim{},
+	if cfg.RefusalHold == 0 {
+		cfg.RefusalHold = 24 * time.Hour
+	}
+	s := &Server{cfg: cfg, versions: vs, mem: version.NewMemoryHold(cfg.RefusalHold), quality: newQuality(), sessions: map[string]*Session{}, attaches: map[string]attachClaim{},
 		detaches: map[string]attachClaim{}, replayWarn: map[string]time.Time{}}
 	s.retained.Retention = cfg.SessionRetention
 	cfg.Registry.RetainedSessions(Interface).Attach(&s.retained, cfg.Log)
@@ -186,6 +194,9 @@ type Session struct {
 	bsUuid, scUuid []byte
 	resume         *session.State // the previous session, when this one resumes it
 	ended          bool           // the base station disconnected without snRetain
+
+	requested version.Version // version in con
+	conFailed error           // the base station answered conRsp with an error
 }
 
 type pendingAttach struct {
@@ -249,6 +260,9 @@ func (s *Server) handle(ctx context.Context, raw net.Conn) {
 	var chosen version.Version
 	if perr == nil {
 		chosen, perr = version.Accept(s.cfg.Policy, req, s.versions, bsEui, s.mem)
+		if top := s.versions[len(s.versions)-1]; perr == nil && s.cfg.Policy == version.OfferHighest && !chosen.Compatible(top) && s.mem.HasRefused(bsEui, top) {
+			log.Debug("base station refused a higher version before, answering with the requested one", "answered", chosen.String())
+		}
 	}
 	sessSchema := any1
 	if perr == nil {
@@ -258,7 +272,7 @@ func (s *Server) handle(ctx context.Context, raw net.Conn) {
 	rc := &replay{Conn: conn, r: io.MultiReader(bytes.NewReader(append(header, first...)), conn)}
 
 	sess := &Session{srv: s, BSEui: bsEui, Version: sessSchema.Version, sch: sessSchema, ready: make(chan struct{}),
-		pending: map[int64]pendingAttach{}, log: log.With("version", sessSchema.Version)}
+		pending: map[int64]pendingAttach{}, log: log.With("version", sessSchema.Version), requested: req}
 	// The decision about the connect is taken before the engine starts, the handler only
 	// answers it.
 	conErr := s.checkConnect(sess, con, fingerprint, perr)
@@ -307,12 +321,55 @@ func (s *Server) handle(ctx context.Context, raw net.Conn) {
 	err = eng.Run(runCtx, rc)
 	close(done)
 	s.drop(sess)
+	if conErr == nil && perr == nil && ctx.Err() == nil && !sess.isReady() {
+		s.connectFailed(sess, chosen)
+	}
 	switch {
 	case conErr != nil:
 	case err != nil:
 		log.Info("base station disconnected", "err", err)
 	default: // a clean close has no error to report (E23)
 		log.Info("base station disconnected")
+	}
+}
+
+// connectFailed runs when a base station ended the connect after conRsp, with an error
+// or by closing the connection. If simple-sc offered a higher version than requested
+// (offer-highest), the refusal is remembered for RefusalHold: the next con of the base
+// station within that time gets the requested version, as with policy follow. Some base
+// stations refuse an offered version and reconnect at once with the same request, without
+// this they loop.
+func (s *Server) connectFailed(sess *Session, offered version.Version) {
+	if s.cfg.Policy != version.OfferHighest || offered.Compatible(sess.requested) {
+		return
+	}
+	fallback, err := version.Accept(version.Follow, sess.requested, s.versions, "", nil)
+	if err != nil || fallback.Compatible(offered) {
+		return // nothing else to offer
+	}
+	first := !s.mem.HasRefused(sess.BSEui, offered)
+	s.mem.Refused(sess.BSEui, offered)
+	if !first {
+		return
+	}
+	attrs := []any{"hold", s.cfg.RefusalHold.String()}
+	sess.mu.Lock()
+	cerr := sess.conFailed
+	sess.mu.Unlock()
+	if cerr != nil {
+		attrs = append(attrs, "err", cerr)
+	} else {
+		attrs = append(attrs, "err", "connection closed before conCmp")
+	}
+	sess.log.Warn(fmt.Sprintf("base station refused offered version %s, falling back to %s", offered, fallback), attrs...)
+}
+
+func (sess *Session) isReady() bool {
+	select {
+	case <-sess.ready:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -489,6 +546,11 @@ func (sess *Session) complete(op *schema.Operation, opID int64, msg map[string]a
 			}
 			sess.once.Do(func() { close(sess.ready) })
 		} else {
+			if err != nil {
+				sess.mu.Lock()
+				sess.conFailed = err
+				sess.mu.Unlock()
+			}
 			sess.eng.Close()
 		}
 	case "att":
@@ -496,7 +558,11 @@ func (sess *Session) complete(op *schema.Operation, opID int64, msg map[string]a
 		pa, ok := sess.pending[opID]
 		delete(sess.pending, opID)
 		sess.mu.Unlock()
-		if ok && err == nil {
+		switch {
+		case !ok:
+		case err != nil:
+			sess.srv.releaseAttach(pa.ep.EUI, sess.BSEui)
+		default:
 			sess.srv.commitAttach(sess, pa)
 		}
 	case "det":

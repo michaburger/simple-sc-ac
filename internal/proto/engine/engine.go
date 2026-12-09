@@ -528,7 +528,11 @@ func (e *Engine) onPeerOperation(ctx context.Context, id int64, cmd string, msg 
 			e.endServing(id, msg, nil)
 		case cmd == "error":
 			_ = e.send(message("errorAck", id, nil)) // before the end, which may close the connection
-			e.endServing(id, nil, Errorf(EINVAL, "%v", msg["message"]))
+			code, ok := schema.AsInt64(msg["code"])
+			if !ok {
+				code = EINVAL
+			}
+			e.endServing(id, nil, Errorf(code, "%v", msg["message"])) // the peer's code, e.g. a refused version
 		default:
 			e.note(trace.In, msg, "unexpected command in running operation")
 		}

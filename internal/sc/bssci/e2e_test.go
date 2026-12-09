@@ -101,15 +101,26 @@ func newLabWith(t *testing.T, policy version.Policy, unknown string, events Even
 }
 
 func (l *lab) dial(eui idt.EUI64, ver string) (*bs.BS, error) {
+	return l.dialWith(eui, ver, nil)
+}
+
+// dialWith is dial with a change of the simulator configuration.
+func (l *lab) dialWith(eui idt.EUI64, ver string, mod func(*bs.Config)) (*bs.BS, error) {
 	name := "bs-" + eui.String()
-	if _, err := l.ca.Issue(l.dir, labca.Request{Name: name, EUI: eui.String()}); err != nil {
-		l.t.Fatal(err)
+	if _, err := os.Stat(filepath.Join(l.dir, name+".pem")); err != nil { // a second connect keeps its certificate
+		if _, err := l.ca.Issue(l.dir, labca.Request{Name: name, EUI: eui.String()}); err != nil {
+			l.t.Fatal(err)
+		}
 	}
 	cert, _ := tls.LoadX509KeyPair(filepath.Join(l.dir, name+".pem"), filepath.Join(l.dir, name+".key"))
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	return bs.Dial(ctx, l.addr, bs.Config{EUI: eui, Version: ver, Bidi: true, Schemas: l.set,
-		TLS: &tls.Config{Certificates: []tls.Certificate{cert}, RootCAs: l.ca.Pool(), ServerName: "127.0.0.1"}})
+	cfg := bs.Config{EUI: eui, Version: ver, Bidi: true, Schemas: l.set,
+		TLS: &tls.Config{Certificates: []tls.Certificate{cert}, RootCAs: l.ca.Pool(), ServerName: "127.0.0.1"}}
+	if mod != nil {
+		mod(&cfg)
+	}
+	return bs.Dial(ctx, l.addr, cfg)
 }
 
 func waitFor(t *testing.T, what string, cond func() bool) {

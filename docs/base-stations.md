@@ -104,6 +104,36 @@ it works with `sim-bs` but has not been tested with real base stations. On 1.0 t
 class B and C features. See
 `SSCAC_BSSCI_POLICY` in the [configuration](configuration.md).
 
+With the test policy `offer-highest`, simple-sc answers a 1.0 request with 1.1 first. A
+base station that does not speak 1.1 refuses it, some with an error, some by closing the
+connection, and some connect again at once with the same request. simple-sc remembers the
+refusal for 24 hours per base station EUI and answers its next connects with the version
+it asks for, as with `follow`. The log shows it once:
+
+```
+WARN base station refused offered version 1.1.0, falling back to 1.0.0
+```
+
+The memory is lost when simple-sc restarts, the base station then refuses once more.
+Base stations that accept 1.1 are not affected.
+
+## Reception values
+
+simple-sc stores and forwards `snr`, `rssi` and `eqSnr` of every reception as the base
+station sends them. Some base stations send the same `eqSnr` in every reception, whatever
+the end-point. When the last 20 receptions of a base station, from at least three
+end-points, all carry the same `eqSnr`, simple-sc flags the base station:
+`"eqSnrConstant": true` in `GET /api/basestations` and in the status page, and once per
+hour in the log:
+
+```
+WARN base station reports the same eqSnr in every reception, it does not reflect the link quality
+```
+
+Use `snr` and `rssi` for the link quality of such a base station, and check for a firmware
+update. The flag clears with the first reception that carries another value. It is kept
+in memory only and starts clear after a restart.
+
 ## When the connection is lost
 
 A base station that loses its connection can resume the session when it connects again.
@@ -131,8 +161,11 @@ address, and simple-sc passes it to all base stations at once.
 An end-point is often heard by more than one base station. simple-sc merges the copies of
 one uplink into one. For an attach or a detach over the air, simple-sc lets only the first
 base station answer the end-point. The others get error 115 (EINPROGRESS) "Attachment
-handled by other Base Station" or "Detachment handled by other Base Station". Two answers
-in the same downlink window would collide, and the end-point would get none.
+handled by other Base Station" or "Detachment handled by other Base Station", also when
+their copy arrives just after the first base station completed the attach or detach (for
+twice `response_timeout`). Two answers in the same downlink window would collide, and the
+end-point would get none. An attach with an attach counter that is not above the last one
+is refused with error 1 (EPERM) as a replay.
 
 simple-sc changes the end-point to detached only when the answering base station completes
 the detach. If it does not, the end-point stays attached, as the device does. An end-point

@@ -234,8 +234,17 @@ func (s *Server) handle(ctx context.Context, conn net.Conn) {
 	close(done)
 	s.drop(sess)
 	if conErr == nil {
-		log.Info("Application Center disconnected", "err", err)
+		logDisconnected(log, err)
 	}
+}
+
+// logDisconnected logs the end of a session. A clean close has no error to report.
+func logDisconnected(log *slog.Logger, err error) {
+	if err == nil || errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) {
+		log.Info("Application Center disconnected")
+		return
+	}
+	log.Info("Application Center disconnected", "err", err)
 }
 
 // checkConnect applies check 2 of the trust model: the certificate is bound to the AC
