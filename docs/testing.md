@@ -7,11 +7,12 @@ applies to people and to coding agents.
 
 ```sh
 gofmt -l .
+go mod tidy -diff
 go vet ./...
 go test ./...
 ```
 
-`gofmt -l .` must print nothing. The whole run takes about a minute. The scripts do the
+`gofmt -l .` and `go mod tidy -diff` must print nothing. The whole run takes about a minute. The scripts do the
 same in one step and stop at the first problem:
 
 ```sh
