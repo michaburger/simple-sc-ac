@@ -55,6 +55,9 @@ Things to know:
   end-point clears its retained status.
 - Run the broker with persistence on, otherwise every restart of the broker loses the
   retained messages.
+- Two differences from the evaluation kit: `baseStations` has no `subpackets` (a BSSCI 1.0
+  base station gives no receive time per subpacket, which SCACI needs), and `meta` holds the
+  blueprint's fields instead of firmware and hardware version.
 
 ## Register an end-point
 
