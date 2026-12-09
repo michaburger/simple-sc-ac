@@ -52,6 +52,12 @@ type lab struct {
 
 func newLab(t *testing.T, policy version.Policy, unknown string) *lab {
 	t.Helper()
+	return newLabWith(t, policy, unknown, nil)
+}
+
+// newLabWith is newLab with an Events receiver.
+func newLabWith(t *testing.T, policy version.Policy, unknown string, events Events) *lab {
+	t.Helper()
 	l := &lab{t: t, set: schemas(t), dir: t.TempDir(), trace: &trace.Memory{}}
 	var err error
 	l.ca, _, err = labca.Init(filepath.Join(l.dir, "ca"), "test")
@@ -72,7 +78,7 @@ func newLab(t *testing.T, policy version.Policy, unknown string) *lab {
 		log = slog.New(slog.NewTextHandler(os.Stderr, nil))
 	}
 	l.srv, err = New(Config{
-		SCEui: 0x02000000000000AA, Schemas: l.set, Registry: l.reg, Log: log, Trace: l.trace,
+		Events: events, SCEui: 0x02000000000000AA, Schemas: l.set, Registry: l.reg, Log: log, Trace: l.trace,
 		TLS:    &tls.Config{Certificates: []tls.Certificate{cert}, ClientCAs: l.ca.Pool(), ClientAuth: tls.RequireAndVerifyClientCert, MinVersion: tls.VersionTLS12},
 		Policy: policy, Mode: engine.Lenient, Unknown: unknown, ResponseTimeout: 2 * time.Second, DedupWindow: 300 * time.Millisecond,
 		StatusInterval: time.Hour, Name: "test",

@@ -15,7 +15,7 @@ is `[]`, never `null`, also inside an object. Identifiers use their text form: E
 
 | Method and path | What it does |
 |---|---|
-| `GET /api/status` | Version, EUI, connected base stations, number of end-points |
+| `GET /api/status` | Version, EUI, connected base stations, number of end-points, uplinks of unknown EUIs dropped since the start (`uplinksDroppedUnknown`) |
 | `GET /api/basestations` | All base stations with state and last status |
 | `POST /api/basestations/{eui}/accept` | Accept a pending base station |
 | `POST /api/basestations/{eui}/disable` | Lock a base station out and close its connection |
@@ -24,8 +24,9 @@ is `[]`, never `null`, also inside an object. Identifiers use their text form: E
 | `POST /api/endpoints` | Add or replace an end-point |
 | `GET /api/endpoints/{eui}` | One end-point |
 | `DELETE /api/endpoints/{eui}` | Remove an end-point and detach it at all base stations |
+| `POST /api/endpoints/{eui}/reset-packet-counter` | Accept the next uplink whatever its packet counter, see [packet counter reset](#packet-counter-reset) |
 | `GET /api/uplinks?ep={eui}&limit={n}` | The newest uplinks, of all end-points or of one, default 50 |
-| `GET /api/downlinks?ep={eui}&limit={n}` | The newest downlinks, with the queue IDs of the AC and of the base station |
+| `GET /api/downlinks?ep={eui}&limit={n}` | The newest downlinks, with the queue IDs of the AC and of the base station, refused ones included, see [downlinks](downlinks.md#at-the-service-center) |
 | `POST /api/endpoints/{eui}/dlrxstatus?bs={eui}` | Ask the end-point for its downlink reception status, see [downlinks](downlinks.md#acknowledgements-and-reception-reports) |
 | `GET /api/applicationcenters` | Registered Application Centers, connected or not |
 | `POST /api/applicationcenters` | Register an Application Center and get its bundle, see [onboarding over REST](application-center.md#onboarding-over-rest) |
@@ -57,6 +58,42 @@ curl -X POST localhost:8107/api/endpoints -d '{
 | `attachCnt`, `packetCnt` | no | Counters to start from, for a device that was used before |
 
 The answer is the stored entry. Keys are never returned.
+
+### End-point diagnostics
+
+`GET /api/endpoints` and `GET /api/endpoints/{eui}` also show why the SC does not hear an
+end-point or drops its uplinks:
+
+| Field | Meaning |
+|---|---|
+| `uplinksDroppedDetached` | Uplinks dropped because the end-point was not attached. An end-point that thinks it is still attached shows up here |
+| `uplinksDroppedReplay` | Uplinks dropped because the packet counter was not above `lastPacketCnt` |
+| `attPrpAt` | When a base station last confirmed the attachment the SC sent it (`attPrp`), ns since 1970 UTC, 0 = never |
+| `lastUplinkAt` | When the SC last stored an uplink of the end-point, SC clock, 0 = never |
+
+A dropped uplink counts once, however many base stations received it. An `attPrpAt` later
+than `lastUplinkAt` means the base stations know the end-point but nothing arrived since:
+check the EUI, the key and the short address in the device. The status page shows this as
+"No uplink since attPrp". Uplinks of an EUI the SC does not know are counted in
+`uplinksDroppedUnknown` of `GET /api/status`.
+
+### Packet counter reset
+
+The SC drops an uplink whose packet counter is not above the last one, to stop replays. A
+class Z end-point that restarts its counter after a power cycle breaks this rule, and the
+SC then drops every uplink until the counter passes the old value. The SC logs a warning
+once per end-point and hour and counts the drops in `uplinksDroppedReplay`.
+
+When you know the device restarted, reset the counter:
+
+```sh
+curl -X POST localhost:8107/api/endpoints/02-00-00-00-00-00-00-01/reset-packet-counter
+```
+
+The SC sets `lastPacketCnt` to -1, accepts the next uplink whatever its counter, and sends
+the attachment again to every base station. The answer is the end-point. The SC logs the
+reset as a security event: an attacker could replay an old uplink once after it. The SC
+never resets a counter on its own.
 
 ### Uplinks
 

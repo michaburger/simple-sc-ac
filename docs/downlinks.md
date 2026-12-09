@@ -13,7 +13,8 @@ that uplink says so (`dlOpen`). The base station sends the downlink in such a wi
 
 simple-sc picks the base station with the best reception of the last uplink of the
 end-point, unless you name one with `bsEui`. Without any uplink there is no base station
-to send through, and the downlink fails.
+to send through, and the downlink fails. A base station only qualifies when it holds the
+attachment of the end-point, see [at the Service Center](#at-the-service-center).
 
 ## Queue a downlink
 
@@ -83,6 +84,33 @@ The base station asks the end-point in the next window and the answer arrives as
 ```
 
 Queue a downlink while it runs. `sim-bs` prints each downlink it sends.
+
+## At the Service Center
+
+simple-sc sends a downlink only to a base station that holds the attachment of the
+end-point: the end-point attached through it, or the base station confirmed the attachment
+simple-sc sent it. Otherwise simple-sc refuses the request with error 95 (EOPNOTSUPP)
+"No Base Station available for DL" and does not forward it. This also applies when you
+name a base station with `bsEui`, and to an end-point that is registered but not attached.
+
+simple-sc keeps every refused request. `GET /api/downlinks` on simple-sc lists it with
+state `failed`, the queue ID of the AC (`acQueId`), the POSIX code (`errorCode`) and the
+message (`error`):
+
+```json
+{
+  "queId": 4,
+  "acEui": "02-00-00-00-00-00-0C-01",
+  "acQueId": 7,
+  "epEui": "02-00-00-00-00-00-00-01",
+  "bsEui": "02-00-00-00-00-00-0B-01",
+  "state": "failed",
+  "errorCode": 95,
+  "error": "No Base Station available for DL"
+}
+```
+
+`bsEui` is the base station you named, empty when simple-sc found none.
 
 ## Limits
 
