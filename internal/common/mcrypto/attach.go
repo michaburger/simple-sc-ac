@@ -4,6 +4,7 @@ import (
 	"crypto/aes"
 	"crypto/subtle"
 	"encoding/binary"
+	"errors"
 )
 
 // AttachSignature computes the 4 byte signature of an over-the-air attach request: the
@@ -66,8 +67,4 @@ func SessionKey(networkKey []byte, epEUI uint64, nonce, sign []byte) ([16]byte, 
 	return out, nil
 }
 
-var errBadLen = errorString("mcrypto: nonce and signature must be 4 bytes")
-
-type errorString string
-
-func (e errorString) Error() string { return string(e) }
+var errBadLen = errors.New("mcrypto: nonce and signature must be 4 bytes")

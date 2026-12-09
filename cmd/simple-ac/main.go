@@ -4,6 +4,7 @@
 //	simple-ac sc request -name lab           create key and certificate request for a Service Center
 //	simple-ac sc add bundle.json             import the bundle a Service Center issued
 //	simple-ac sc list                        show the configured Service Centers
+//	simple-ac sc remove lab                  remove a Service Center, while simple-ac is stopped
 //	simple-ac -version
 package main
 

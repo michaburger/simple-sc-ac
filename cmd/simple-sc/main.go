@@ -2,6 +2,7 @@
 //
 //	simple-sc [-config sc.toml]              run the Service Center
 //	simple-sc ca issue -name bs1 [-eui ...]  issue a certificate from the lab CA
+//	simple-sc ac add -eui ... [-csr ...]     register an Application Center, write its bundle
 //	simple-sc -version
 package main
 
@@ -78,8 +79,8 @@ func run(args []string) error {
 	if _, err := os.Stat(filepath.Join(caDir, "sc.pem")); os.IsNotExist(err) {
 		host, _ := os.Hostname()
 		hosts := []string{host, "localhost", "127.0.0.1"}
-		if app := os.Getenv("FLY_APP_NAME"); app != "" {
-			hosts = append(hosts, app+".fly.dev")
+		if flyApp := os.Getenv("FLY_APP_NAME"); flyApp != "" {
+			hosts = append(hosts, flyApp+".fly.dev")
 		}
 		for _, h := range strings.Split(cfg.BSSCI.CertHosts, ",") {
 			if h = strings.TrimSpace(h); h != "" {

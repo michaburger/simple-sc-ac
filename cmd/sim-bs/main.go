@@ -20,6 +20,7 @@ import (
 	"crypto/tls"
 	"flag"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -112,7 +113,9 @@ func run() error {
 	}
 	sn := *serverName
 	if sn == "" {
-		sn = strings.Split(*scAddr, ":")[0]
+		if sn, _, err = net.SplitHostPort(*scAddr); err != nil {
+			return err
+		}
 	}
 	ctx := context.Background()
 	b, err := bs.Dial(ctx, *scAddr, bs.Config{EUI: eui, Version: *ver, Bidi: true, Schemas: set, DLExpiry: *dlExpiry,
