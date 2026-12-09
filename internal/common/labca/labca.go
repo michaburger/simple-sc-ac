@@ -124,7 +124,10 @@ func (ca *CA) Issue(outDir string, r Request) (string, error) {
 		tmpl.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}
 		for _, h := range r.Hosts {
 			if ip := net.ParseIP(h); ip != nil {
+				// An IP also goes in as a DNS name: some base stations check the
+				// host name against the DNS names only.
 				tmpl.IPAddresses = append(tmpl.IPAddresses, ip)
+				tmpl.DNSNames = append(tmpl.DNSNames, h)
 			} else {
 				tmpl.DNSNames = append(tmpl.DNSNames, h)
 			}

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -100,5 +101,26 @@ func TestDeleteBaseStationAndApplicationCenter(t *testing.T) {
 	}
 	if c := del("/api/applicationcenters/02-00-00-00-00-00-0C-01"); c != 404 {
 		t.Fatalf("delete AC twice %d", c)
+	}
+}
+
+func TestEmptyListsAreArrays(t *testing.T) {
+	reg, err := registry.Open(filepath.Join(t.TempDir(), "sc.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reg.Close()
+	srv := httptest.NewServer((&API{Reg: reg}).Handler())
+	defer srv.Close()
+	for _, path := range []string{"/api/endpoints", "/api/basestations", "/api/applicationcenters"} {
+		r, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(r.Body)
+		r.Body.Close()
+		if got := strings.TrimSpace(string(b)); got != "[]" {
+			t.Errorf("%s: %q, want []", path, got)
+		}
 	}
 }

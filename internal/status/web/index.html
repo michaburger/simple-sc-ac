@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>simple-sc-ac status</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<div class="wrap">
+<div class="mark"><i aria-hidden="true"></i>simple-sc-ac</div>
+<nav aria-label="Program">
+<a href="#sc" data-view="sc">Service Center</a>
+<a href="#ac" data-view="ac">Application Center</a>
+</nav>
+<div class="who"><span>Read only</span></div>
+</div>
+</header>
+
+<main class="wrap">
+
+<div class="view" id="view-sc" hidden>
+<div class="title">
+<div>
+<p class="eyebrow">simple-sc · Service Center</p>
+<h1 id="sc-title">Service Center</h1>
+<div class="ident" id="sc-ident"></div>
+</div>
+<div class="refresh"><span class="pulse" aria-hidden="true"></span><span class="updated"></span></div>
+</div>
+<div class="tiles" id="sc-tiles"></div>
+
+<section>
+<div class="sh"><h2>Base stations</h2><span class="count" id="sc-bs-count"></span><span class="api">GET /api/basestations</span></div>
+<div class="tw"><table>
+<thead><tr><th>State</th><th>EUI</th><th>Name</th><th>BSSCI</th><th>Vendor, model</th><th>Software</th><th>Last seen</th><th class="num">Duty cycle</th><th>Status</th></tr></thead>
+<tbody id="sc-bs"></tbody>
+</table></div>
+</section>
+
+<div class="cols">
+<section>
+<div class="sh"><h2>Application Centers</h2><span class="count" id="sc-ac-count"></span><span class="api">GET /api/applicationcenters</span></div>
+<div class="tw"><table>
+<thead><tr><th>State</th><th>Name</th><th>EUI</th><th>SCACI</th><th>Last seen</th></tr></thead>
+<tbody id="sc-ac"></tbody>
+</table></div>
+</section>
+<section>
+<div class="sh"><h2>Usage, last 7 days</h2><span class="api">GET /api/usage?days=7</span></div>
+<div class="tw"><table>
+<thead><tr><th>Application Center</th><th class="num">Uplinks</th><th class="num">Delivered</th><th class="num">Downlinks sent</th><th class="num">Registrations</th></tr></thead>
+<tbody id="sc-usage"></tbody>
+</table></div>
+</section>
+</div>
+
+<section>
+<div class="sh"><h2>End-points</h2><span class="count" id="sc-ep-count"></span><span class="api">GET /api/endpoints</span></div>
+<div class="tw"><table>
+<thead><tr><th>State</th><th>EUI</th><th>Owner</th><th>Short addr.</th><th>Class</th><th class="num">Attach cnt</th><th class="num">Packet cnt</th><th>Attached via</th></tr></thead>
+<tbody id="sc-ep"></tbody>
+</table></div>
+</section>
+
+<section>
+<div class="sh"><h2>Latest uplinks</h2><span class="api">GET /api/uplinks?limit=50</span></div>
+<div class="tw"><table>
+<thead><tr><th>Time</th><th>End-point</th><th class="num">Packet cnt</th><th class="num">Copies</th><th class="num">Best SNR</th><th class="num">Best RSSI</th><th>Heard by</th><th>Payload</th></tr></thead>
+<tbody id="sc-ul"></tbody>
+</table></div>
+</section>
+
+<section>
+<div class="sh"><h2>Latest downlinks</h2><span class="api">GET /api/downlinks?limit=20</span></div>
+<div class="tw"><table>
+<thead><tr><th>Time</th><th>End-point</th><th>State</th><th>Detail</th></tr></thead>
+<tbody id="sc-dl"></tbody>
+</table></div>
+</section>
+</div>
+
+<div class="view" id="view-ac" hidden>
+<div class="title">
+<div>
+<p class="eyebrow">simple-ac · Application Center</p>
+<h1 id="ac-title">Application Center</h1>
+<div class="ident" id="ac-ident"></div>
+</div>
+<div class="refresh"><span class="pulse" aria-hidden="true"></span><span class="updated"></span></div>
+</div>
+<div class="tiles" id="ac-tiles"></div>
+
+<section>
+<div class="sh"><h2>Service Centers</h2><span class="count" id="ac-sc-count"></span><span class="api">GET /api/servicecenters</span></div>
+<div class="tw"><table>
+<thead><tr><th>State</th><th>Name</th><th>Address</th><th>SC EUI</th><th>SCACI</th></tr></thead>
+<tbody id="ac-sc"></tbody>
+</table></div>
+</section>
+
+<section>
+<div class="sh"><h2>End-points</h2><span class="count" id="ac-ep-count"></span><span class="api">GET /api/endpoints</span></div>
+<div class="tw"><table>
+<thead><tr><th>EUI</th><th>Class</th><th>Source</th><th>Decoder</th><th>Registrations</th></tr></thead>
+<tbody id="ac-ep"></tbody>
+</table></div>
+</section>
+
+<section>
+<div class="sh"><h2>Latest uplinks</h2><span class="api">GET /api/uplinks?limit=50</span></div>
+<div class="tw"><table>
+<thead><tr><th>Time</th><th>End-point</th><th>Service Center</th><th class="num">Packet cnt</th><th class="num">Copies</th><th class="num">Best SNR</th><th>Payload</th><th>Decoded values</th></tr></thead>
+<tbody id="ac-ul"></tbody>
+</table></div>
+</section>
+
+<section>
+<div class="sh"><h2>Downlinks</h2><span class="api">GET /api/downlinks?limit=20</span></div>
+<div class="tw"><table>
+<thead><tr><th>Queued</th><th>End-point</th><th>Queue ID</th><th>State</th><th>Service Center</th><th>Data</th></tr></thead>
+<tbody id="ac-dl"></tbody>
+</table></div>
+</section>
+</div>
+
+<div class="note" id="none" hidden>No REST interface is configured. Set <code>SSCAC_STATUS_SC_URL</code> or <code>SSCAC_STATUS_AC_URL</code>.</div>
+</main>
+
+<footer>
+<div class="wrap">
+<span id="version">simple-sc-ac · Apache-2.0</span>
+<a href="https://github.com/michaburger/simple-sc-ac">Documentation</a>
+<span class="r">Read-only view of the REST interfaces. Specifications by the mioty Alliance.</span>
+</div>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>

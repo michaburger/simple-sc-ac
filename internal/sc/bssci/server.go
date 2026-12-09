@@ -158,13 +158,15 @@ type Session struct {
 	State   string // registry state at connect: enabled or pending
 	Class   string
 	Bidi    bool
-	eng     *engine.Engine
-	sch     *schema.Schema
-	ready   chan struct{} // closed after conCmp
-	once    sync.Once
-	mu      sync.Mutex
-	pending map[int64]pendingAttach // attach opId -> data, committed on attCmp
-	log     *slog.Logger
+	// Vendor, model and software version as the base station sent them in con.
+	Vendor, Model, SwVersion string
+	eng                      *engine.Engine
+	sch                      *schema.Schema
+	ready                    chan struct{} // closed after conCmp
+	once                     sync.Once
+	mu                       sync.Mutex
+	pending                  map[int64]pendingAttach // attach opId -> data, committed on attCmp
+	log                      *slog.Logger
 
 	bsUuid, scUuid []byte
 	resume         *session.State // the previous session, when this one resumes it
@@ -253,6 +255,9 @@ func (s *Server) handle(ctx context.Context, raw net.Conn) {
 			sess.resume, sess.scUuid = &st, st.OwnUUID
 		}
 		sess.Bidi, _ = con["bidi"].(bool)
+		sess.Vendor, _ = con["vendor"].(string)
+		sess.Model, _ = con["model"].(string)
+		sess.SwVersion, _ = con["swVersion"].(string)
 		sess.Class, _ = con["bsClass"].(string)
 		if sess.Class == "" { // BSSCI 1.0 has no class
 			sess.Class = "z"
@@ -461,7 +466,8 @@ func (sess *Session) complete(op *schema.Operation, opID int64, msg map[string]a
 
 // established runs after conCmp: registry update, state sync, status polling.
 func (s *Server) established(ctx context.Context, sess *Session) {
-	_ = s.cfg.Registry.Connected(registry.BaseStation{EUI: sess.BSEui, Version: sess.Version, Class: sess.Class, Bidi: sess.Bidi})
+	_ = s.cfg.Registry.Connected(registry.BaseStation{EUI: sess.BSEui, Version: sess.Version, Class: sess.Class, Bidi: sess.Bidi,
+		Vendor: sess.Vendor, Model: sess.Model, SwVersion: sess.SwVersion})
 	if sess.resume != nil {
 		sess.log.Info("base station connected, session resumed", "state", sess.State, "class", sess.Class)
 	} else {

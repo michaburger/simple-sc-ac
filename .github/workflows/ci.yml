@@ -45,7 +45,7 @@ jobs:
           GOARCH: ${{ matrix.goarch }}
         run: |
           mkdir -p dist
-          for p in simple-sc simple-ac; do
+          for p in simple-sc simple-ac simple-status; do
             go build -trimpath -o "dist/$p-${GOOS}-${GOARCH}$( [ "$GOOS" = windows ] && echo .exe )" "./cmd/$p"
           done
       - uses: actions/upload-artifact@v7
@@ -58,7 +58,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        program: [simple-sc, simple-ac]
+        program: [simple-sc, simple-ac, simple-status]
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-qemu-action@v4

@@ -222,6 +222,10 @@ func TestConnectChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer b.Close()
+	waitFor(t, "con data stored", func() bool {
+		st, _ := l.reg.BaseStation(idt.EUI64(0x02000000000000C1).String())
+		return st.Vendor == "simple-sc-ac" && st.Model == "sim-bs" && st.Connected
+	})
 	if _, err := l.dial(0x02000000000000C1, "1.1.0"); !isCode(err, engine.EPERM) {
 		t.Fatalf("second session with the same EUI: %v", err)
 	}

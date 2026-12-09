@@ -1,0 +1,66 @@
+# simple-sc-ac on balena: Service Center, Application Center, status page and MQTT broker
+# on one device (topology A at the edge). See docs/balena.md.
+#
+# This file stays inside the Compose subset that balena supports: named volumes only, no
+# bind mounts, no env_file. For Docker Compose on a computer use deploy/compose/.
+
+version: "2.4"
+
+volumes:
+  sc-data: {}
+  ac-data: {}
+  status-data: {}
+  mqtt-data: {}
+
+services:
+  sc:
+    build:
+      context: .
+      dockerfile: deploy/balena/Dockerfile
+      args: { PROGRAM: simple-sc }
+    restart: always
+    environment:
+      SSCAC_ADMIN_LISTEN: 0.0.0.0:8107
+    ports:
+      - "16107:16107"            # base stations (BSSCI)
+      - "17107:17107"            # Application Centers on other machines (SCACI)
+    volumes: [ "sc-data:/data" ]
+
+  ac:
+    build:
+      context: .
+      dockerfile: deploy/balena/Dockerfile
+      args: { PROGRAM: simple-ac }
+    restart: always
+    environment:
+      SSCAC_ADMIN_LISTEN: 0.0.0.0:8108
+      SSCAC_LEGACY_MQTT_ENABLED: "true"
+      SSCAC_LEGACY_MQTT_BROKER: mqtt://mosquitto:1883
+    volumes: [ "ac-data:/data" ]
+    depends_on: [ sc, mosquitto ]
+
+  # Read-only status page with login on port 80, also the public device URL.
+  status:
+    build:
+      context: .
+      dockerfile: deploy/balena/Dockerfile
+      args: { PROGRAM: simple-status }
+    restart: always
+    environment:
+      SSCAC_STATUS_SC_URL: http://sc:8107
+      SSCAC_STATUS_AC_URL: http://ac:8108
+      # Admin pass-through with the same login, writes allowed. Not the public URL: use it
+      # in your own network or through: balena device tunnel <uuid> -p 8081:18081
+      SSCAC_STATUS_ADMIN_LISTEN: ":8081"
+    ports:
+      - "80:8080"
+      - "8081:8081"
+    volumes: [ "status-data:/data" ]
+    depends_on: [ sc, ac ]
+
+  mosquitto:
+    build: deploy/balena/mosquitto
+    restart: always
+    ports:
+      - "1883:1883"
+    volumes: [ "mqtt-data:/mosquitto/data" ]

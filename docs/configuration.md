@@ -124,3 +124,18 @@ signed and the keys to be encrypted. simple-ac logs a warning at start when one 
 | `topic_eui` | `SSCAC_LEGACY_MQTT_TOPIC_EUI` | `00-00-00-00-00-00-00-00` | AC EUI in the topics |
 | `accept_register` | `SSCAC_LEGACY_MQTT_ACCEPT_REGISTER` | `true` | Add and remove end-points over `register` and `deregister` |
 | `accept_downlink` | `SSCAC_LEGACY_MQTT_ACCEPT_DOWNLINK` | `true` | Queue downlinks over `mioty/<ac>/<ep>/downlink` |
+
+## simple-status
+
+The [status page](status-page.md) uses the same mechanism: `-config status.toml` or
+`SSCAC_` variables.
+
+| Key | Variable | Default | Meaning |
+|---|---|---|---|
+| `data_dir`, `log_level` | as above | as above | Same as for simple-sc |
+| `[status] listen` | `SSCAC_STATUS_LISTEN` | `:8080` | Address of the status page |
+| `[status] username` | `SSCAC_STATUS_USERNAME` | `admin` | User name of the login |
+| `[status] password` | `SSCAC_STATUS_PASSWORD` | made on first start | Password of the login. When empty, simple-status makes one, keeps it in `<data_dir>/status/password` and writes it to the log once |
+| `[status] sc_url` | `SSCAC_STATUS_SC_URL` | `http://127.0.0.1:8107` | REST interface of simple-sc, empty hides the Service Center tab |
+| `[status] ac_url` | `SSCAC_STATUS_AC_URL` | `http://127.0.0.1:8108` | REST interface of simple-ac, empty hides the Application Center tab |
+| `[status] admin_listen` | `SSCAC_STATUS_ADMIN_LISTEN` | empty, off | Second address that passes every request on to both REST interfaces, writes included, after the same login. Keep it private |

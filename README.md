@@ -35,6 +35,9 @@ End-point ~~radio~~> Base station ──BSSCI──> simple-sc ──SCACI──
   existing integrations.
 - After a lost connection, base stations and Application Centers resume their session.
 - Local REST interfaces on both programs.
+- `simple-status`, a read-only status page with login for both programs.
+- A balena release: Service Center, Application Center, status page and MQTT broker on a
+  Raspberry Pi, the status page on the public device URL.
 - `sim-bs`, a simulated base station, so you can try everything without hardware.
 - `trace-view`, to read every message that went over the wire.
 - `passport-gen`, to make test passport files.
@@ -78,6 +81,8 @@ takes you from here to a first uplink in a few minutes, with a simulated base st
 | [REST interface](docs/rest-api.md) | Endpoints of the local admin interfaces |
 | [Docker Compose](docs/compose.md) | Service Center, Application Center and MQTT broker on one machine, also with two of either |
 | [Running on fly.io](docs/fly-io.md) | Deploy simple-sc to the cloud, and keep the cost low |
+| [Running on balena](docs/balena.md) | Everything on a Raspberry Pi next to the base station, status page on the public device URL |
+| [Status page](docs/status-page.md) | The read-only web page of `simple-status`, login and settings |
 | [Tools](docs/tools.md) | `sim-bs`, `passport-gen` and `trace-view` |
 
 ## mioty interfaces

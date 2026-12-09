@@ -1,4 +1,4 @@
-// Package config loads the configuration of simple-sc and simple-ac: built-in defaults,
+// Package config loads the configuration of simple-sc, simple-ac and simple-status: built-in defaults,
 // then an optional TOML file, then environment variables. Every key can be set by an
 // environment variable SSCAC_<SECTION>_<KEY> in upper case, e.g. SSCAC_BSSCI_LISTEN for
 // [bssci] listen. Top level keys use SSCAC_<KEY>.
@@ -121,6 +121,33 @@ type Passport struct {
 	AllowUnsigned bool `toml:"allow_unsigned"`
 }
 
+// Status is the configuration of simple-status, the read-only status page.
+type Status struct {
+	Common
+	Status StatusOptions `toml:"status"`
+}
+
+// StatusOptions are the settings of the status page.
+type StatusOptions struct {
+	Listen   string `toml:"listen"`
+	Username string `toml:"username"`
+	// Password of the login. Empty: made on first start, kept in <data_dir>/status/password
+	// and written to the log once.
+	Password string `toml:"password"`
+	// SCURL and ACURL are the REST interfaces shown, empty: that tab is hidden.
+	SCURL string `toml:"sc_url"`
+	ACURL string `toml:"ac_url"`
+	// AdminListen is an optional second address that passes every request on to the REST
+	// interfaces, writes included, behind the same login. Empty: off. Never make it public.
+	AdminListen string `toml:"admin_listen"`
+}
+
+// DefaultStatus returns the defaults of simple-status.
+func DefaultStatus() Status {
+	return Status{Common: Common{LogLevel: "info"}, Status: StatusOptions{Listen: ":8080", Username: "admin",
+		SCURL: "http://127.0.0.1:8107", ACURL: "http://127.0.0.1:8108"}}
+}
+
 // DefaultDataDir is /data inside a container (marked by /.dockerenv or the balena
 // variables), ./data otherwise.
 func DefaultDataDir() string {
@@ -186,9 +213,10 @@ func Load(cfg any, path string, environ []string) error {
 	// Variables of the other program are fine: both may run in one shell or share an
 	// environment file. Only names that neither program knows are typos.
 	known := map[string]bool{}
-	sc, ac := DefaultSC(), DefaultAC()
+	sc, ac, st := DefaultSC(), DefaultAC(), DefaultStatus()
 	collectNames(reflect.ValueOf(&sc).Elem(), EnvPrefix, known)
 	collectNames(reflect.ValueOf(&ac).Elem(), EnvPrefix, known)
+	collectNames(reflect.ValueOf(&st).Elem(), EnvPrefix, known)
 	known[EnvPrefix+"_CONFIG"] = true
 	var unknown []string
 	for k := range env {
